@@ -54,6 +54,13 @@ class DefaultHomeRecipeSidecarRepository @Inject constructor(
         found.containsAll(wanted)
     }
 
+    override suspend fun repairImages(sidecar: HomeSidecarDto): Unit = withContext(ioDispatcher) {
+        sidecar.recipes.forEach { dto ->
+            val uuid = runCatching { UUID.fromString(dto.uuid) }.getOrNull() ?: return@forEach
+            recipeDao.repairSidecarImage(uuid, dto.imageUrl, dto.imageUrlThumbnail)
+        }
+    }
+
     override suspend fun upsertSidecar(sidecar: HomeSidecarDto): Int = withContext(ioDispatcher) {
         transactionRunner {
             // 1. Upsert reference data first (FK order: creators → tags → labels), unconditionally —
@@ -63,12 +70,9 @@ class DefaultHomeRecipeSidecarRepository @Inject constructor(
             tagDao.upsertAll(sidecar.tags.map { it.toTagEntity() })
             labelDao.upsertAll(sidecar.labels.map { it.toLabelEntity() })
 
-            // 1b. Rows saved from an older bundled sidecar still point at a dead image host; the skip
-            //    rule below would leave them there forever, so repoint them first.
-            sidecar.recipes.forEach { dto ->
-                val uuid = runCatching { UUID.fromString(dto.uuid) }.getOrNull() ?: return@forEach
-                recipeDao.replaceRetiredImageHost(uuid, dto.imageUrl, dto.imageUrlThumbnail)
-            }
+            // 1b. Rows saved from an older bundled sidecar point at a dead image host or have no image
+            //    at all; the skip rule below would leave them that way forever, so repoint them first.
+            repairImages(sidecar)
 
             // 1c. Earlier versions wrote name-minted ingredient ids as SYNCED, so the push sent
             //    them and the server rejected every recipe using one (INGREDIENT_NOT_FOUND, #338).

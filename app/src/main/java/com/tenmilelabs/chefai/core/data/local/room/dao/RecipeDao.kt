@@ -157,21 +157,23 @@ interface RecipeDao {
     suspend fun upsertAll(recipes: List<RecipeEntity>)
 
     /**
-     * Repoints a row's image at [imageUrl]/[imageUrlThumbnail], but only while it still holds the
-     * retired `images.chefai.app` host (a domain that now serves a parking page).
+     * Repoints a row's image at [imageUrl]/[imageUrlThumbnail], but only while it has no usable
+     * one: it still holds the retired `images.chefai.app` host (a domain that now serves a parking
+     * page), or it was saved from a bundled sidecar that shipped the recipe with no image at all.
      *
      * A targeted UPDATE, not a row write: the sidecar skips recipes that already have detail, so
-     * this is the only way those rows leave the dead URL, and it must not mark the row PENDING or
-     * move `updatedAt` — that would push a change nobody made. The `LIKE` guard keeps it from ever
-     * touching a real server-supplied or user-owned image.
+     * this is the only way those rows get an image, and it must not mark the row PENDING or move
+     * `updatedAt` — that would push a change nobody made. The guards keep it from ever touching a
+     * real server-supplied or user-owned image, and from blanking a row when [imageUrl] is empty.
      */
     @Query(
         """
         UPDATE recipes SET imageUrl = :imageUrl, imageUrlThumbnail = :imageUrlThumbnail
-        WHERE uuid = :uuid AND imageUrl LIKE 'https://images.chefai.app/%'
+        WHERE uuid = :uuid AND :imageUrl != ''
+          AND (imageUrl LIKE 'https://images.chefai.app/%' OR imageUrl = '')
         """
     )
-    suspend fun replaceRetiredImageHost(uuid: UUID, imageUrl: String, imageUrlThumbnail: String)
+    suspend fun repairSidecarImage(uuid: UUID, imageUrl: String, imageUrlThumbnail: String)
 
     @Query("SELECT * FROM recipes WHERE syncState = 'PENDING'")
     suspend fun getDirty(): List<RecipeEntity>

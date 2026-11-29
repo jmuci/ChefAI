@@ -7,6 +7,7 @@ import coil3.disk.DiskCache
 import coil3.intercept.Interceptor
 import coil3.memory.MemoryCache
 import coil3.network.okhttp.OkHttpNetworkFetcherFactory
+import coil3.request.ErrorResult
 import coil3.request.crossfade
 import dagger.Module
 import dagger.Provides
@@ -87,7 +88,12 @@ object ImageLoaderModule {
 
                         return try {
                             val result = chain.proceed()
-                            Timber.tag("ImageLoader_DEBUG").d("✅ INTERCEPTOR >> Load succeeded for: $dataValue")
+                            // Coil reports failures as an ErrorResult, not an exception.
+                            if (result is ErrorResult) {
+                                Timber.tag("ImageLoader_DEBUG").w("❌ INTERCEPTOR >> Load failed for: $dataValue (${result.throwable})")
+                            } else {
+                                Timber.tag("ImageLoader_DEBUG").d("✅ INTERCEPTOR >> Load succeeded for: $dataValue")
+                            }
                             result
                         } catch (e: Exception) {
                             Timber.tag("ImageLoader_DEBUG").e(

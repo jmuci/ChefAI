@@ -2,7 +2,9 @@ package com.tenmilelabs.chefai.home.data.model
 
 import com.google.common.truth.Truth.assertThat
 import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.jsonObject
 import org.junit.Test
+import java.io.File
 
 class HomeSidecarDtoSerializationTest {
 
@@ -118,5 +120,17 @@ class HomeSidecarDtoSerializationTest {
         assertThat(recipe.ingredients[0].name).isEqualTo("Salt")
         assertThat(recipe.steps).hasSize(1)
         assertThat(recipe.steps[0].instruction).isEqualTo("Season with salt.")
+    }
+
+    @Test
+    fun `every recipe in the bundled home sidecar has an image`() {
+        // Unit tests run with the module directory as the working directory.
+        val layout = json.parseToJsonElement(File("src/main/assets/home.json").readText()).jsonObject
+        val sidecar = json.decodeFromJsonElement(HomeSidecarDto.serializer(), requireNotNull(layout["sidecar"]))
+
+        val imageless = sidecar.recipes.filter { it.imageUrl.isBlank() || it.imageUrlThumbnail.isBlank() }
+
+        assertThat(sidecar.recipes).isNotEmpty()
+        assertThat(imageless.map { it.title }).isEmpty()
     }
 }

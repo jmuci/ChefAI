@@ -13,6 +13,7 @@ import com.tenmilelabs.chefai.auth.domain.SessionManager
 import com.tenmilelabs.chefai.auth.domain.model.UserSession
 import com.tenmilelabs.chefai.core.data.sync.SyncScheduler
 import com.tenmilelabs.chefai.core.di.ApplicationScope
+import com.tenmilelabs.chefai.home.data.repository.BundledSidecarImageRepair
 import com.tenmilelabs.chefai.recipes.data.local.MissingRecipeImageRepair
 import dagger.hilt.EntryPoint
 import dagger.hilt.InstallIn
@@ -37,6 +38,7 @@ class ChefAIApplication : Application(), SingletonImageLoader.Factory, Configura
     @Inject lateinit var syncScheduler: SyncScheduler
     @Inject lateinit var sessionManager: SessionManager
     @Inject lateinit var missingRecipeImageRepair: MissingRecipeImageRepair
+    @Inject lateinit var bundledSidecarImageRepair: BundledSidecarImageRepair
     @Inject @field:ApplicationScope lateinit var applicationScope: CoroutineScope
 
     override val workManagerConfiguration: Configuration
@@ -60,6 +62,8 @@ class ChefAIApplication : Application(), SingletonImageLoader.Factory, Configura
         // Rows restored from a backup (or left by an interrupted wipe) can point at image files
         // that no longer exist; clear them so the UI falls back to the remote URL.
         applicationScope.launch { missingRecipeImageRepair() }
+        // Rows saved from an older bundled home sidecar may have no image; give them the current one.
+        applicationScope.launch { bundledSidecarImageRepair() }
 
         // Trigger immediate sync when app comes to foreground
         ProcessLifecycleOwner.get().lifecycle.addObserver(

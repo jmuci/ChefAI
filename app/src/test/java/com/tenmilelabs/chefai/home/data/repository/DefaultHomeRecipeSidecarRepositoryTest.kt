@@ -432,6 +432,54 @@ class DefaultHomeRecipeSidecarRepositoryTest {
     }
 
     @Test
+    fun `row stored with no image gets the sidecar's image even when it is skipped for having detail`() = runTest {
+        val noImage = sidecar.recipes[0].toRecipeEntity().copy(imageUrl = "", imageUrlThumbnail = "", updatedAt = 42L)
+        recipeDao.seed(recipes = listOf(noImage))
+        recipeStepDao.upsertStep(SidecarStep(0, "Season.").toRecipeStepEntity(noImage.uuid, now = 1L))
+
+        repository.upsertSidecar(sidecar)
+
+        val r1 = recipeDao.getRecipeById(UUID.fromString(recipe1Id))!!
+        assertThat(r1.imageUrl).isEqualTo("https://example.com/chicken.jpg")
+        assertThat(r1.imageUrlThumbnail).isEqualTo("https://example.com/chicken-thumb.jpg")
+        assertThat(r1.syncState).isEqualTo(SyncState.SYNCED)
+        assertThat(r1.updatedAt).isEqualTo(42L)
+    }
+
+    @Test
+    fun `repairImages fills an image-less row without touching anything else`() = runTest {
+        val noImage = sidecar.recipes[0].toRecipeEntity().copy(
+            imageUrl = "",
+            imageUrlThumbnail = "",
+            title = "Edited locally",
+            updatedAt = 42L,
+        )
+        recipeDao.seed(recipes = listOf(noImage))
+
+        repository.repairImages(sidecar)
+
+        val r1 = recipeDao.getRecipeById(noImage.uuid)!!
+        assertThat(r1.imageUrl).isEqualTo("https://example.com/chicken.jpg")
+        assertThat(r1.imageUrlThumbnail).isEqualTo("https://example.com/chicken-thumb.jpg")
+        assertThat(r1.title).isEqualTo("Edited locally")
+        assertThat(r1.updatedAt).isEqualTo(42L)
+        // Only rows already stored are repaired; the sidecar's other recipe is not inserted.
+        assertThat(recipeDao.getRecipeById(UUID.fromString(recipe2Id))).isNull()
+    }
+
+    @Test
+    fun `sidecar with no image never blanks a stored one`() = runTest {
+        val own = sidecar.recipes[0].toRecipeEntity().copy(imageUrl = "https://images.chefai.app/recipes/chicken.jpg")
+        recipeDao.seed(recipes = listOf(own))
+        recipeStepDao.upsertStep(SidecarStep(0, "Season.").toRecipeStepEntity(own.uuid, now = 1L))
+        val imageless = sidecar.copy(recipes = listOf(sidecar.recipes[0].copy(imageUrl = "", imageUrlThumbnail = "")))
+
+        repository.upsertSidecar(imageless)
+
+        assertThat(recipeDao.getRecipeById(own.uuid)!!.imageUrl).isEqualTo("https://images.chefai.app/recipes/chicken.jpg")
+    }
+
+    @Test
     fun `row with a different image host is left alone`() = runTest {
         val own = sidecar.recipes[0].toRecipeEntity().copy(imageUrl = "https://cdn.example.org/mine.jpg")
         recipeDao.seed(recipes = listOf(own))
