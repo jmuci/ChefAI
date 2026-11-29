@@ -33,6 +33,7 @@ class GenerateMealPlanUseCaseTest {
     private lateinit var recipesRepository: FakeRecipesRepository
     private lateinit var sessionManager: SessionManager
     private lateinit var syncExecutor: FakeSyncExecutor
+    private lateinit var collectionsRepository: FakeCollectionsRepository
     private lateinit var useCase: GenerateMealPlanUseCase
 
     private val testUserId = UUID.randomUUID()
@@ -45,11 +46,12 @@ class GenerateMealPlanUseCaseTest {
         recipesRepository.setRecipePreviewsToEmit(emptyList())
         sessionManager = mockk()
         syncExecutor = FakeSyncExecutor()
+        collectionsRepository = FakeCollectionsRepository()
         useCase = GenerateMealPlanUseCase(
             mealPlanRepository = mealPlanRepository,
             sessionManager = sessionManager,
             syncExecutor = syncExecutor,
-            localMealPlanGenerator = LocalMealPlanGenerator(recipesRepository, mealPlanRepository, FakeCollectionsRepository()),
+            localMealPlanGenerator = LocalMealPlanGenerator(recipesRepository, mealPlanRepository, collectionsRepository),
         )
     }
 
@@ -125,6 +127,7 @@ class GenerateMealPlanUseCaseTest {
         anonymousSession()
         seedPlan(RecipeSource.COLLECTION_ONLY)
         recipesRepository.setRecipePreviewsToEmit(listOf(recipePreview1, recipePreview2))
+        collectionsRepository.setBookmarkedIds(setOf(recipePreview1.uuid, recipePreview2.uuid))
 
         val filled = useCase(planId, preferences(RecipeSource.COLLECTION_ONLY))
 

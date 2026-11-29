@@ -327,6 +327,7 @@ class MealPlanDetailViewModelTest {
     fun `anonymous plus COLLECTION_ONLY never calls the network, goes straight to local generation`() = runTest {
         anonymousSession()
         mealPlanRepository.emitPlans(emptyPlan(recipeSource = RecipeSource.COLLECTION_ONLY))
+        collectionsRepository.setBookmarkedIds(setOf(recipePreview1.uuid, recipePreview2.uuid))
 
         createViewModel().onGenerate()
         advanceUntilIdle()
@@ -577,7 +578,7 @@ class MealPlanDetailViewModelTest {
             mealPlanRepository = mealPlanRepository,
             sessionManager = sessionManager,
             syncExecutor = syncExecutor,
-            localMealPlanGenerator = LocalMealPlanGenerator(recipesRepository, mealPlanRepository, FakeCollectionsRepository()),
+            localMealPlanGenerator = LocalMealPlanGenerator(recipesRepository, mealPlanRepository, collectionsRepository),
         )
         return MealPlanDetailViewModel(
             savedStateHandle = SavedStateHandle().apply {

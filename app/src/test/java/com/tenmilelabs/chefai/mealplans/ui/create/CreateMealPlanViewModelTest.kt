@@ -29,6 +29,7 @@ import com.tenmilelabs.chefai.mealplans.domain.model.RecipeSource
 import com.tenmilelabs.chefai.mealplans.domain.model.VarietyPreference
 import com.tenmilelabs.chefai.mealplans.domain.usecase.GenerateMealPlanUseCase
 import com.tenmilelabs.chefai.mealplans.domain.usecase.LocalMealPlanGenerator
+import com.tenmilelabs.chefai.mealplans.domain.usecase.ObserveSavedRecipesUseCase
 import io.mockk.every
 import io.mockk.coEvery
 import io.mockk.coVerify
@@ -37,6 +38,7 @@ import java.util.UUID
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.test.runTest
 import org.junit.Before
 import org.junit.Rule
@@ -54,15 +56,18 @@ class CreateMealPlanViewModelTest {
     private lateinit var syncExecutor: FakeSyncExecutor
     private lateinit var savedRepository: FakeSavedMealPlanRepository
     private lateinit var imageStore: SavedPlanImageStore
+    private lateinit var collectionsRepository: FakeCollectionsRepository
     private lateinit var viewModel: CreateMealPlanViewModel
 
     private val testUserId = UUID.randomUUID()
+
+    /** Saved (bookmarked) recipes the wizard counts; enough by default to allow COLLECTION_ONLY. */
+    private var savedRecipeCount = 50
 
     @Before
     fun setup() {
         repository = FakeMealPlanRepository()
         recipesRepository = FakeRecipesRepository()
-        recipesRepository.fakeRecipeCount = 50 // enough to allow COLLECTION_ONLY
         // No local recipes by default, so the on-device fallback cannot fill a plan and the
         // remote path alone decides the outcome. Tests that exercise the fallback seed this.
         recipesRepository.setRecipePreviewsToEmit(emptyList())
@@ -74,6 +79,7 @@ class CreateMealPlanViewModelTest {
         syncExecutor = FakeSyncExecutor()
         savedRepository = FakeSavedMealPlanRepository()
         imageStore = mockk(relaxed = true)
+        collectionsRepository = FakeCollectionsRepository()
         viewModel = createViewModel()
     }
 
@@ -93,20 +99,24 @@ class CreateMealPlanViewModelTest {
     }
 
     private fun createViewModel(
-        recipeCount: Int = recipesRepository.fakeRecipeCount,
+        savedRecipeCount: Int = this.savedRecipeCount,
         savedStateHandle: androidx.lifecycle.SavedStateHandle = androidx.lifecycle.SavedStateHandle(),
     ): CreateMealPlanViewModel {
-        recipesRepository.fakeRecipeCount = recipeCount
+        val observeSavedRecipes = mockk<ObserveSavedRecipesUseCase> {
+            every { this@mockk.invoke() } returns flowOf(
+                List(savedRecipeCount) { recipePreview1.copy(uuid = UUID.randomUUID()) }
+            )
+        }
         val generateMealPlanUseCase = GenerateMealPlanUseCase(
             mealPlanRepository = repository,
             sessionManager = sessionManager,
             syncExecutor = syncExecutor,
-            localMealPlanGenerator = LocalMealPlanGenerator(recipesRepository, repository, FakeCollectionsRepository()),
+            localMealPlanGenerator = LocalMealPlanGenerator(recipesRepository, repository, collectionsRepository),
         )
         return CreateMealPlanViewModel(
             mealPlanRepository = repository,
             sessionManager = sessionManager,
-            recipesRepository = recipesRepository,
+            observeSavedRecipes = observeSavedRecipes,
             generateMealPlanUseCase = generateMealPlanUseCase,
             savedMealPlanRepository = savedRepository,
             savedPlanImageStore = imageStore,
@@ -399,6 +409,8 @@ class CreateMealPlanViewModelTest {
     fun `SaveMealPlan falls back to on-device generation when sync fails`() = runTest {
         syncExecutor.shouldThrow = true
         recipesRepository.setRecipePreviewsToEmit(listOf(recipePreview1, recipePreview2))
+        // The wizard defaults to COLLECTION_ONLY, which draws from bookmarks.
+        collectionsRepository.setBookmarkedIds(setOf(recipePreview1.uuid, recipePreview2.uuid))
 
         viewModel.uiEvents.test {
             viewModel.onAction(WizardAction.SaveMealPlan)
@@ -642,16 +654,16 @@ class CreateMealPlanViewModelTest {
     // --- Collection too small ---
 
     @Test
-    fun `collectionTooSmall is true and recipeSource defaults to INCLUDE_PUBLIC when under 20 recipes`() = runTest {
-        val vm = createViewModel(recipeCount = 5)
+    fun `collectionTooSmall is true and recipeSource defaults to INCLUDE_PUBLIC when under 10 saved recipes`() = runTest {
+        val vm = createViewModel(savedRecipeCount = 9)
         val state = vm.uiState.value
         assertThat(state.collectionTooSmall).isTrue()
         assertThat(state.recipeSource).isEqualTo(RecipeSource.INCLUDE_PUBLIC)
     }
 
     @Test
-    fun `collectionTooSmall is false when user has 20 or more recipes`() = runTest {
-        val vm = createViewModel(recipeCount = 20)
+    fun `collectionTooSmall is false when user has 10 or more saved recipes`() = runTest {
+        val vm = createViewModel(savedRecipeCount = 10)
         val state = vm.uiState.value
         assertThat(state.collectionTooSmall).isFalse()
         assertThat(state.recipeSource).isEqualTo(RecipeSource.COLLECTION_ONLY)
@@ -659,7 +671,7 @@ class CreateMealPlanViewModelTest {
 
     @Test
     fun `SetRecipeSource to COLLECTION_ONLY is ignored when collection is too small`() = runTest {
-        val vm = createViewModel(recipeCount = 5)
+        val vm = createViewModel(savedRecipeCount = 5)
         vm.onAction(WizardAction.SetRecipeSource(RecipeSource.COLLECTION_ONLY))
         assertThat(vm.uiState.value.recipeSource).isEqualTo(RecipeSource.INCLUDE_PUBLIC)
     }
@@ -672,6 +684,7 @@ class CreateMealPlanViewModelTest {
     fun `anonymous plus COLLECTION_ONLY never calls the network, goes straight to local generation`() = runTest {
         anonymousSession()
         recipesRepository.setRecipePreviewsToEmit(listOf(recipePreview1, recipePreview2))
+        collectionsRepository.setBookmarkedIds(setOf(recipePreview1.uuid, recipePreview2.uuid))
         val vm = createViewModel() // default recipeSource is COLLECTION_ONLY
 
         vm.uiEvents.test {

@@ -13,6 +13,7 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import com.tenmilelabs.chefai.R
 import com.tenmilelabs.chefai.mealplans.domain.model.RecipeSource
+import com.tenmilelabs.chefai.mealplans.ui.create.CreateMealPlanViewModel.Companion.MIN_COLLECTION_RECIPES
 
 @Composable
 fun RecipeSourceSelector(
@@ -39,9 +40,9 @@ fun RecipeSourceSelector(
         }
         if (collectionTooSmall) {
             Text(
-                text = stringResource(R.string.wizard_recipe_source_collection_too_small),
+                text = stringResource(R.string.wizard_recipe_source_collection_too_small, MIN_COLLECTION_RECIPES),
                 style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                color = MaterialTheme.colorScheme.error,
                 modifier = Modifier.padding(top = 8.dp),
             )
         }

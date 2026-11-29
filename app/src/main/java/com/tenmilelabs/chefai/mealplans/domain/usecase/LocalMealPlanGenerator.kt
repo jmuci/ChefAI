@@ -23,7 +23,8 @@ import javax.inject.Inject
  * a stop-gap rather than a competing source of truth.
  *
  * The user's go-to bookmarks are scheduled first — see [MealPlanScheduler.schedule]. Only those
- * among the candidates count, so a go-to public recipe plays no part in a `COLLECTION_ONLY` plan.
+ * among the candidates count; a `COLLECTION_ONLY` plan draws only from bookmarks, so every go-to
+ * recipe is a candidate there.
  */
 class LocalMealPlanGenerator @Inject constructor(
     private val recipesRepository: RecipesRepository,
@@ -38,14 +39,16 @@ class LocalMealPlanGenerator @Inject constructor(
      *   plan could draw from.
      */
     suspend operator fun invoke(plan: MealPlan): Result<Int> {
+        val bookmarks = collectionsRepository.observeBookmarks(plan.userId).first()
         val candidates = when (plan.preferences.recipeSource) {
+            // The collection is the user's bookmarks — what the Recipes tab shows. Authored and
+            // imported recipes are bookmarked on save, so they are part of it too.
             RecipeSource.COLLECTION_ONLY ->
-                recipesRepository.getRecipesPreviewStreamForUser(plan.userId).first()
+                recipesRepository.getRecipePreviewsByIds(bookmarks.keys.toList()).first()
             RecipeSource.INCLUDE_PUBLIC ->
                 recipesRepository.getRecipesPreviewStream().first()
         }
-        val goToRecipeIds = collectionsRepository.observeBookmarks(plan.userId).first()
-            .values
+        val goToRecipeIds = bookmarks.values
             .filter { it.isGoTo }
             .mapTo(mutableSetOf()) { it.recipeId }
 
