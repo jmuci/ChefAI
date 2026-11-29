@@ -19,10 +19,10 @@ import com.tenmilelabs.chefai.mealplans.data.local.SavedPlanImageStore
 import com.tenmilelabs.chefai.mealplans.domain.repository.SavedMealPlanRepository
 import com.tenmilelabs.chefai.mealplans.domain.repository.MealPlanRepository
 import com.tenmilelabs.chefai.mealplans.domain.usecase.GenerateMealPlanUseCase
+import com.tenmilelabs.chefai.mealplans.domain.usecase.ObserveSavedRecipesUseCase
 import com.tenmilelabs.chefai.mealplans.domain.week.DAYS_IN_WEEK
 import com.tenmilelabs.chefai.mealplans.domain.week.MealPlanOverlap
 import com.tenmilelabs.chefai.mealplans.domain.week.defaultMealPlanStartDate
-import com.tenmilelabs.chefai.recipes.domain.repository.RecipesRepository
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.receiveAsFlow
@@ -44,7 +44,7 @@ import javax.inject.Inject
 class CreateMealPlanViewModel @Inject constructor(
     private val mealPlanRepository: MealPlanRepository,
     private val sessionManager: SessionManager,
-    private val recipesRepository: RecipesRepository,
+    private val observeSavedRecipes: ObserveSavedRecipesUseCase,
     private val generateMealPlanUseCase: GenerateMealPlanUseCase,
     private val savedMealPlanRepository: SavedMealPlanRepository,
     private val savedPlanImageStore: SavedPlanImageStore,
@@ -128,10 +128,20 @@ class CreateMealPlanViewModel @Inject constructor(
         }
     }
 
+    /**
+     * Counts the user's collection — their saved (bookmarked) recipes, the set the Recipes tab
+     * shows and a `COLLECTION_ONLY` plan draws from — to decide whether that option is offered.
+     */
     private fun loadRecipeCount() {
-        val userId = sessionManager.getCurrentUserId() ?: return
+        if (sessionManager.getCurrentUserId() == null) return
         viewModelScope.launch {
-            val count = recipesRepository.getRecipeCountForUser(userId)
+            val count = try {
+                observeSavedRecipes().first().size
+            } catch (e: Exception) {
+                if (e is CancellationException) throw e
+                Timber.w(e, "Could not count the user's saved recipes")
+                0
+            }
             val tooSmall = count < MIN_COLLECTION_RECIPES
             _uiState.update {
                 it.copy(
@@ -353,6 +363,6 @@ class CreateMealPlanViewModel @Inject constructor(
         }
 
     companion object {
-        internal const val MIN_COLLECTION_RECIPES = 20
+        const val MIN_COLLECTION_RECIPES = 10
     }
 }

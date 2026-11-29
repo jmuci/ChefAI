@@ -97,18 +97,32 @@ class LocalMealPlanGeneratorTest {
     }
 
     @Test
-    fun `a collection-only plan draws from the user's own recipes`() = runTest {
-        recipesRepository.setRecipePreviewsToEmit(
-            listOf(recipePreview1, recipePreview2, recipePreview3)
-        )
-        val plan = plan(planLengthDays = 2, recipeSource = RecipeSource.COLLECTION_ONLY)
+    fun `a collection-only plan draws only from bookmarked recipes`() = runTest {
+        val saved = (1..2).map { mainCourse("Saved $it") }
+        val notSaved = (1..5).map { mainCourse("Public $it") }
+        recipesRepository.setRecipePreviewsToEmit(saved + notSaved)
+        collectionsRepository.setBookmarkedIds(saved.map { it.uuid }.toSet())
+        val plan = plan(planLengthDays = 4, recipeSource = RecipeSource.COLLECTION_ONLY)
         mealPlanRepository.createMealPlan(plan)
 
         val result = generator(plan)
 
-        assertThat(result.getOrNull()).isEqualTo(2)
-        val saved = mealPlanRepository.observeMealPlan(plan.uuid).first()!!
-        assertThat(saved.days).hasSize(2)
+        assertThat(result.getOrNull()).isEqualTo(4)
+        val dinners = requireNotNull(mealPlanRepository.observeMealPlan(plan.uuid).first())
+            .days.mapNotNull { it.dinnerRecipeId }.toSet()
+        assertThat(dinners).isEqualTo(saved.map { it.uuid }.toSet())
+    }
+
+    @Test
+    fun `a collection-only plan fails when nothing is bookmarked`() = runTest {
+        recipesRepository.setRecipePreviewsToEmit(listOf(recipePreview1, recipePreview2))
+        val plan = plan(recipeSource = RecipeSource.COLLECTION_ONLY)
+        mealPlanRepository.createMealPlan(plan)
+
+        val result = generator(plan)
+
+        assertThat(result.exceptionOrNull())
+            .isInstanceOf(LocalMealPlanGenerator.NoRecipesAvailableException::class.java)
     }
 
     @Test

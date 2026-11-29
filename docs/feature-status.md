@@ -56,8 +56,13 @@ plan).
 
 **Go-to first:** go-to bookmarks (`RecipeBookmark.isGoTo`) that pass the filters fill the earliest
 slots, each up to `GO_TO_SERVINGS_PER_WEEK` (2) times a week pro rata regardless of variety, never
-twice on one day. Only go-tos among the candidates count, so a go-to public recipe is ignored by a
-`COLLECTION_ONLY` plan. The server generator's equivalent is jmuci/Chef.ai_Backend#112.
+twice on one day. Only go-tos among the candidates count. The server generator's equivalent is
+jmuci/Chef.ai_Backend#112.
+
+**My collection only:** the collection is the user's bookmarks — the Recipes tab's set, which
+includes authored/imported recipes since saving one bookmarks it. A `COLLECTION_ONLY` plan draws only
+from those, and the wizard offers the option once the user has `MIN_COLLECTION_RECIPES` (10) of them
+on the device; below that it is disabled with a red note and the plan defaults to public recipes.
 
 The wizard and the detail screen try the server first and fall back — including when the call
 succeeds but delivers no days, which is what an anonymous session sees. Server results overwrite

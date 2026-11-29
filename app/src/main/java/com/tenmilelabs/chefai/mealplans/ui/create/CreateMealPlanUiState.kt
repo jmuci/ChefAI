@@ -21,7 +21,7 @@ data class CreateMealPlanUiState(
     // Step 2: Preferences
     val dietaryRestrictions: Set<DietaryRestriction> = emptySet(),
     val recipeSource: RecipeSource = RecipeSource.COLLECTION_ONLY,
-    /** True when user has fewer than [MIN_COLLECTION_RECIPES] — COLLECTION_ONLY is disabled. */
+    /** True when the user has fewer than `MIN_COLLECTION_RECIPES` saved recipes — COLLECTION_ONLY is disabled. */
     val collectionTooSmall: Boolean = false,
     val maxPrepTimeMinutes: Int? = null,
     // Step 3: Advanced
