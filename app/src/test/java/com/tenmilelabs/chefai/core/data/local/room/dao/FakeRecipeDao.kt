@@ -258,9 +258,10 @@ class FakeRecipeDao : RecipeDao {
         triggerUpdate()
     }
 
-    override suspend fun replaceRetiredImageHost(uuid: UUID, imageUrl: String, imageUrlThumbnail: String) {
+    override suspend fun repairSidecarImage(uuid: UUID, imageUrl: String, imageUrlThumbnail: String) {
         val existing = recipes[uuid] ?: return
-        if (!existing.imageUrl.startsWith("https://images.chefai.app/")) return
+        if (imageUrl.isEmpty()) return
+        if (!existing.imageUrl.startsWith("https://images.chefai.app/") && existing.imageUrl.isNotEmpty()) return
         recipes[uuid] = existing.copy(imageUrl = imageUrl, imageUrlThumbnail = imageUrlThumbnail)
         triggerUpdate()
     }

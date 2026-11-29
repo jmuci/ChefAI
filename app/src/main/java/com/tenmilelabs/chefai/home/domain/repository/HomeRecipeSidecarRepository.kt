@@ -18,6 +18,13 @@ interface HomeRecipeSidecarRepository {
     suspend fun upsertSidecar(sidecar: HomeSidecarDto): Int
 
     /**
+     * Gives stored recipes from [sidecar] its image where they have none (empty, or the retired
+     * `images.chefai.app` host), without writing anything else. [upsertSidecar] does this too, but
+     * it only runs when a layout is delivered, so already-installed apps also call this on start.
+     */
+    suspend fun repairImages(sidecar: HomeSidecarDto)
+
+    /**
      * Whether every id in [recipeIds] has a row in Room (soft-deleted rows count). A cached layout
      * whose recipes are gone renders as blank cards, so callers use this to decide it can't be trusted.
      */

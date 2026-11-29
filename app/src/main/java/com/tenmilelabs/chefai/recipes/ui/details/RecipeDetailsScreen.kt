@@ -407,6 +407,7 @@ private fun RecipeHero(
             model = recipeImageModel(recipe.localImagePath, recipe.imageUrl),
             placeholder = painterResource(R.drawable.ic_img_placeholder),
             error = painterResource(R.drawable.ic_img_error),
+            fallback = painterResource(R.drawable.ic_img_placeholder),
             contentDescription = stringResource(R.string.recipe_image_content_description),
             contentScale = ContentScale.Crop,
             modifier = Modifier
