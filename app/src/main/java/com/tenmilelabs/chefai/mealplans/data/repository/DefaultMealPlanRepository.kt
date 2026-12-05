@@ -5,6 +5,7 @@ import com.tenmilelabs.chefai.core.data.local.room.carryForwardCookedMarks
 import com.tenmilelabs.chefai.core.data.local.room.MealPlanDayEntity
 import com.tenmilelabs.chefai.core.data.local.room.RecipeCookEventEntity
 import com.tenmilelabs.chefai.core.data.local.room.TransactionRunner
+import com.tenmilelabs.chefai.core.data.local.room.dao.HouseholdDao
 import com.tenmilelabs.chefai.core.data.local.room.dao.MealPlanDao
 import com.tenmilelabs.chefai.core.data.local.room.dao.RecipeCookEventDao
 import com.tenmilelabs.chefai.core.data.local.util.SyncState
@@ -25,8 +26,11 @@ import com.tenmilelabs.chefai.mealplans.domain.model.RemovedMeal
 import com.tenmilelabs.chefai.mealplans.domain.repository.MealPlanRepository
 import com.tenmilelabs.chefai.mealplans.domain.usecase.MealPlanReorder
 import com.tenmilelabs.chefai.mealplans.domain.usecase.MealRef
+import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.map
 import timber.log.Timber
 import java.util.UUID
@@ -36,6 +40,7 @@ import javax.inject.Singleton
 @Singleton
 class DefaultMealPlanRepository @Inject constructor(
     private val mealPlanDao: MealPlanDao,
+    private val householdDao: HouseholdDao,
     private val recipeCookEventDao: RecipeCookEventDao,
     private val mealPlanNetworkDataSource: MealPlanNetworkDataSource,
     private val syncScheduler: SyncScheduler,
@@ -54,17 +59,26 @@ class DefaultMealPlanRepository @Inject constructor(
     override fun observeMealPlanDay(dayId: UUID): Flow<MealPlanDay?> =
         mealPlanDao.observeDayById(dayId).map { it?.toDomain() }
 
+    // Includes plans other household members own: pull stores them under the owner's userId, so
+    // filtering on the caller's userId alone would hide every shared plan from non-owners.
+    @OptIn(ExperimentalCoroutinesApi::class)
     override fun observeMealPlansForUser(userId: UUID): Flow<List<MealPlan>> =
-        combine(
-            mealPlanDao.observeMealPlansForUser(userId),
-            mealPlanDao.observeDaysForUser(userId),
-        ) { entities, allDays ->
-            val daysByPlan = allDays.groupBy { it.mealPlanId }
-            entities.map { entity -> entity.toDomain(daysByPlan[entity.uuid].orEmpty()) }
-        }
+        householdDao.observeCachedHousehold().map { it?.uuid }.distinctUntilChanged()
+            .flatMapLatest { householdId ->
+                combine(
+                    mealPlanDao.observeMealPlansForUser(userId, householdId),
+                    mealPlanDao.observeDaysForUser(userId, householdId),
+                ) { entities, allDays ->
+                    val daysByPlan = allDays.groupBy { it.mealPlanId }
+                    entities.map { entity -> entity.toDomain(daysByPlan[entity.uuid].orEmpty()) }
+                }
+            }
 
     override suspend fun createMealPlan(mealPlan: MealPlan) {
-        mealPlanDao.upsertMealPlan(mealPlan.toEntity())
+        // A plan made while in a household is shared with it. The server accepts householdId only
+        // on insert and rejects one that isn't the caller's own, so it has to be set here, now.
+        val householdId = mealPlan.householdId ?: householdDao.getCachedHouseholdId()
+        mealPlanDao.upsertMealPlan(mealPlan.copy(householdId = householdId).toEntity())
         if (mealPlan.days.isNotEmpty()) {
             mealPlanDao.upsertDays(mealPlan.days.map { it.toEntity(mealPlan.uuid) })
         }
