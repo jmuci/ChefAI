@@ -9,6 +9,7 @@ import com.tenmilelabs.chefai.core.data.local.room.dao.MIGRATION_14_15
 import com.tenmilelabs.chefai.core.data.local.room.dao.MIGRATION_15_16
 import com.tenmilelabs.chefai.core.data.local.room.dao.MIGRATION_16_17
 import com.tenmilelabs.chefai.core.data.local.room.dao.MIGRATION_17_18
+import com.tenmilelabs.chefai.core.data.local.room.dao.MIGRATION_18_19
 import com.tenmilelabs.chefai.core.data.local.room.dao.MIGRATION_1_2
 import com.tenmilelabs.chefai.core.data.local.room.dao.MIGRATION_2_3
 import com.tenmilelabs.chefai.core.data.local.room.dao.MIGRATION_3_4
@@ -760,15 +761,34 @@ class ChefAIDatabaseMigrationTest {
     }
 
     @Test
-    fun migrateAll1To18_succeeds() {
+    fun migrate18To19_addsNullableInviteNamesAndKeepsExistingInvites() {
+        val inviteId = UUID.randomUUID()
+        helper.createDatabase(TEST_DB, 18).use { db ->
+            db.execSQL(
+                "INSERT INTO household_invites (inviteId, householdId, expiresAt, createdAt) VALUES (?, ?, 2, 1)",
+                arrayOf(inviteId.toBlob(), UUID.randomUUID().toBlob())
+            )
+        }
+
+        val db = helper.runMigrationsAndValidate(TEST_DB, 19, true, MIGRATION_18_19)
+
+        db.query("SELECT householdName, inviterDisplayName FROM household_invites").use { cursor ->
+            assertTrue(cursor.moveToFirst())
+            assertTrue(cursor.isNull(0))
+            assertTrue(cursor.isNull(1))
+        }
+    }
+
+    @Test
+    fun migrateAll1To19_succeeds() {
         helper.createDatabase(TEST_DB, 1).close()
 
         helper.runMigrationsAndValidate(
-            TEST_DB, 18, true,
+            TEST_DB, 19, true,
             MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7,
             MIGRATION_7_8, MIGRATION_8_9, MIGRATION_9_10, MIGRATION_10_11, MIGRATION_11_12,
             MIGRATION_12_13, MIGRATION_13_14, MIGRATION_14_15,
-            MIGRATION_15_16, MIGRATION_16_17, MIGRATION_17_18,
+            MIGRATION_15_16, MIGRATION_16_17, MIGRATION_17_18, MIGRATION_18_19,
         )
     }
 }

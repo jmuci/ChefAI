@@ -19,6 +19,7 @@ import com.tenmilelabs.chefai.household.data.network.dto.MemberResponse
 import com.tenmilelabs.chefai.household.domain.model.HouseholdJoinOutcome
 import io.mockk.every
 import io.mockk.mockk
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.test.runTest
 import org.junit.Before
 import org.junit.Test
@@ -105,6 +106,36 @@ class DefaultHouseholdRepositoryTest {
         repository.refresh()
 
         assertThat(dao.getCachedInviteIds()).containsExactly(inviteId)
+    }
+
+    @Test
+    fun `refresh keeps the household and inviter names on a pending invite`() = runTest {
+        val inviteId = UUID.randomUUID()
+        network.pendingInvites = listOf(
+            InviteSummaryResponse(
+                inviteId.toString(), householdId.toString(), null, true, null, 0, 999L, 1L,
+                householdName = "The Muci Household", inviterDisplayName = "Ana",
+            )
+        )
+
+        repository.refresh()
+
+        val invite = repository.observePendingInvites().first().single()
+        assertThat(invite.householdName).isEqualTo("The Muci Household")
+        assertThat(invite.inviterDisplayName).isEqualTo("Ana")
+    }
+
+    @Test
+    fun `a pending invite from a server without the names has null names`() = runTest {
+        network.pendingInvites = listOf(
+            InviteSummaryResponse(UUID.randomUUID().toString(), householdId.toString(), null, true, null, 0, 999L, 1L)
+        )
+
+        repository.refresh()
+
+        val invite = repository.observePendingInvites().first().single()
+        assertThat(invite.householdName).isNull()
+        assertThat(invite.inviterDisplayName).isNull()
     }
 
     @Test

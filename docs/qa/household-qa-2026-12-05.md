@@ -102,7 +102,7 @@ immediately after a tick.
 
 ## Improvements
 
-- **U1** Pending-invite card on the Household screen shows only "Expires In 7 days" — no household
+- **U1 (FIXED)** Pending-invite card on the Household screen shows only "Expires In 7 days" — no household
   name, no inviter. Accepting blind is a trust problem; include both (needs F1 fixed for the inviter).
 - **U2** ~~"Expires In 7 days" has a stray capital "In".~~ Fixed: shows the same absolute date as the owner row.
 - **U3** The household screen should say what is shared and what isn't ("Your recipes stay yours")
