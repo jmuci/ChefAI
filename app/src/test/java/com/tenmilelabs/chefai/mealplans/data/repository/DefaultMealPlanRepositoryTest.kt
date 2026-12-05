@@ -3,8 +3,11 @@ package com.tenmilelabs.chefai.mealplans.data.repository
 import app.cash.turbine.test
 import com.google.common.truth.Truth.assertThat
 import com.tenmilelabs.chefai.core.data.local.room.FakeTransactionRunner
+import com.tenmilelabs.chefai.core.data.local.room.HouseholdEntity
+import com.tenmilelabs.chefai.core.data.local.room.dao.FakeHouseholdDao
 import com.tenmilelabs.chefai.core.data.local.room.dao.FakeMealPlanDao
 import com.tenmilelabs.chefai.core.data.local.room.dao.FakeRecipeCookEventDao
+import com.tenmilelabs.chefai.mealplans.data.mapper.toEntity
 import com.tenmilelabs.chefai.core.data.local.util.SyncState
 import com.tenmilelabs.chefai.core.data.sync.FakeSyncManager
 import com.tenmilelabs.chefai.core.data.sync.SyncOrchestrator
@@ -36,6 +39,7 @@ import java.util.UUID
 class DefaultMealPlanRepositoryTest {
 
     private lateinit var mealPlanDao: FakeMealPlanDao
+    private lateinit var householdDao: FakeHouseholdDao
     private lateinit var cookEventDao: FakeRecipeCookEventDao
     private lateinit var networkDataSource: FakeMealPlanNetworkDataSource
     private lateinit var syncScheduler: FakeSyncManager
@@ -45,12 +49,13 @@ class DefaultMealPlanRepositoryTest {
     @Before
     fun setup() {
         mealPlanDao = FakeMealPlanDao()
+        householdDao = FakeHouseholdDao()
         cookEventDao = FakeRecipeCookEventDao()
         networkDataSource = FakeMealPlanNetworkDataSource()
         syncScheduler = FakeSyncManager()
         syncOrchestrator = mockk(relaxed = true)
         repository = DefaultMealPlanRepository(
-            mealPlanDao, cookEventDao, networkDataSource, syncScheduler, syncOrchestrator,
+            mealPlanDao, householdDao, cookEventDao, networkDataSource, syncScheduler, syncOrchestrator,
             FakeTransactionRunner(),
         )
     }
@@ -101,6 +106,69 @@ class DefaultMealPlanRepositoryTest {
         val plans = repository.observeMealPlansForUser(mine.userId).first()
 
         assertThat(plans.map { it.uuid }).containsExactly(mine.uuid)
+    }
+
+    // --- household sharing (ADR-014) ---
+
+    private suspend fun joinHousehold(): UUID {
+        val id = UUID.randomUUID()
+        householdDao.upsertHousehold(
+            HouseholdEntity(uuid = id, name = "Home", ownerId = UUID.randomUUID(), createdAt = 0L, updatedAt = 0L),
+        )
+        return id
+    }
+
+    @Test
+    fun `createMealPlan stamps the cached household on a plan made while in one`() = runTest {
+        val householdId = joinHousehold()
+        val plan = planWithOneDay()
+
+        repository.createMealPlan(plan)
+
+        assertThat(mealPlanDao.getMealPlanById(plan.uuid)!!.householdId).isEqualTo(householdId)
+    }
+
+    @Test
+    fun `createMealPlan leaves a plan personal when the user has no household`() = runTest {
+        val plan = planWithOneDay()
+
+        repository.createMealPlan(plan)
+
+        assertThat(mealPlanDao.getMealPlanById(plan.uuid)!!.householdId).isNull()
+    }
+
+    @Test
+    fun `observeMealPlansForUser includes a household plan owned by another member, days included`() = runTest {
+        val householdId = joinHousehold()
+        val mine = planWithOneDay(userId = UUID.randomUUID())
+        val sharedByOther = planWithOneDay(userId = UUID.randomUUID()).copy(householdId = householdId)
+        repository.createMealPlan(mine)
+        repository.createMealPlan(sharedByOther)
+        // Written straight to the DAO: createMealPlan would stamp this device's household on it.
+        val personalOfOther = planWithOneDay(userId = UUID.randomUUID())
+        mealPlanDao.upsertMealPlan(personalOfOther.toEntity())
+
+        val plans = repository.observeMealPlansForUser(mine.userId).first()
+
+        assertThat(plans.map { it.uuid }).containsExactly(mine.uuid, sharedByOther.uuid)
+        assertThat(plans.first { it.uuid == sharedByOther.uuid }.days).hasSize(1)
+    }
+
+    @Test
+    fun `observeMealPlansForUser drops household plans once the household is no longer cached`() = runTest {
+        val householdId = joinHousehold()
+        val me = UUID.randomUUID()
+        val sharedByOther = planWithOneDay(userId = UUID.randomUUID()).copy(householdId = householdId)
+        repository.createMealPlan(sharedByOther)
+
+        repository.observeMealPlansForUser(me).test {
+            assertThat(awaitItem().map { it.uuid }).containsExactly(sharedByOther.uuid)
+
+            householdDao.deleteHouseholdRow(householdId)
+
+            assertThat(awaitItem()).isEmpty()
+            cancelAndIgnoreRemainingEvents()
+        }
     }
 
     // --- observeMealPlanDay ---

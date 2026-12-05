@@ -265,3 +265,16 @@ Complete. PRs A1–A12 (`docs/archive/prompts/households-android-prompt.md` §9)
   the chooser and receive the invite token (security review A12). **Before a release:** add the
   release or Play App Signing fingerprint (and any CI debug key) to the file, then check
   `adb shell pm get-app-links com.tenmilelabs.chefai` reports `verified`.
+
+---
+
+## Amendment: plans made in a household are shared; members see each other's plans (December 2026)
+
+QA found two gaps that stopped sharing working at all. (1) Nothing set `meal_plans.householdId`, and
+the backend accepts it only on insert, so every plan stayed personal.
+`DefaultMealPlanRepository.createMealPlan` now stamps the cached household on a plan that has none —
+covering the wizard and "repeat a saved plan". This makes sharing **automatic per plan made while in
+a household**, not the opt-in per plan Decision 1 describes; plans made before joining stay personal
+and there is still no UI to share them. (2) The plan list queries filtered `userId = :userId`, hiding
+plans pulled from other members. `MealPlanDao.observeMealPlansForUser` / `observeDaysForUser` now also
+match `householdId` of the cached household, and the repository re-queries when that cache changes.

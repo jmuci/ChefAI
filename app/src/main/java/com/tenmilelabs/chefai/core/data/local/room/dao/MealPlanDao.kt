@@ -12,8 +12,19 @@ import java.util.UUID
 @Dao
 interface MealPlanDao {
 
-    @Query("SELECT * FROM meal_plans WHERE userId = :userId AND deletedAt IS NULL ORDER BY createdAt DESC")
-    fun observeMealPlansForUser(userId: UUID): Flow<List<MealPlanEntity>>
+    /**
+     * The user's own plans plus, when [householdId] is non-null, every plan shared with that
+     * household — including ones owned by other members, which pull stores under their `userId`.
+     */
+    @Query(
+        """
+        SELECT * FROM meal_plans
+        WHERE (userId = :userId OR (:householdId IS NOT NULL AND householdId = :householdId))
+          AND deletedAt IS NULL
+        ORDER BY createdAt DESC
+        """
+    )
+    fun observeMealPlansForUser(userId: UUID, householdId: UUID?): Flow<List<MealPlanEntity>>
 
     @Query("SELECT * FROM meal_plans WHERE uuid = :uuid")
     suspend fun getMealPlanById(uuid: UUID): MealPlanEntity?
@@ -74,18 +85,19 @@ interface MealPlanDao {
     fun observeDaysForMealPlan(mealPlanId: UUID): Flow<List<MealPlanDayEntity>>
 
     /**
-     * Every day row belonging to a user's live plans, so the list screen can show per-plan cooked
-     * progress without opening a Room flow per plan.
+     * Every day row belonging to a user's live plans (own and, via [householdId], household-shared),
+     * so the list screen can show per-plan cooked progress without opening a Room flow per plan.
      */
     @Query(
         """
         SELECT d.* FROM meal_plan_days d
         INNER JOIN meal_plans p ON p.uuid = d.mealPlanId
-        WHERE p.userId = :userId AND p.deletedAt IS NULL
+        WHERE (p.userId = :userId OR (:householdId IS NOT NULL AND p.householdId = :householdId))
+          AND p.deletedAt IS NULL
         ORDER BY d.dayIndex ASC
         """
     )
-    fun observeDaysForUser(userId: UUID): Flow<List<MealPlanDayEntity>>
+    fun observeDaysForUser(userId: UUID, householdId: UUID?): Flow<List<MealPlanDayEntity>>
 
     @Query("SELECT * FROM meal_plan_days WHERE mealPlanId = :mealPlanId ORDER BY dayIndex ASC")
     suspend fun getDaysForMealPlan(mealPlanId: UUID): List<MealPlanDayEntity>

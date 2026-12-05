@@ -24,9 +24,9 @@ class FakeMealPlanDao : MealPlanDao {
         daysFlow.value = days.toMap()
     }
 
-    override fun observeMealPlansForUser(userId: UUID): Flow<List<MealPlanEntity>> =
+    override fun observeMealPlansForUser(userId: UUID, householdId: UUID?): Flow<List<MealPlanEntity>> =
         plansFlow.map { map ->
-            map.values.filter { it.userId == userId && it.deletedAt == null }
+            map.values.filter { (it.userId == userId || (householdId != null && it.householdId == householdId)) && it.deletedAt == null }
                 .sortedByDescending { it.createdAt }
         }
 
@@ -98,10 +98,10 @@ class FakeMealPlanDao : MealPlanDao {
     override fun observeDaysForMealPlan(mealPlanId: UUID): Flow<List<MealPlanDayEntity>> =
         daysFlow.map { it.values.filter { day -> day.mealPlanId == mealPlanId }.sortedBy { day -> day.dayIndex } }
 
-    override fun observeDaysForUser(userId: UUID): Flow<List<MealPlanDayEntity>> =
+    override fun observeDaysForUser(userId: UUID, householdId: UUID?): Flow<List<MealPlanDayEntity>> =
         combine(plansFlow, daysFlow) { plansMap, daysMap ->
             val planIds = plansMap.values
-                .filter { it.userId == userId && it.deletedAt == null }
+                .filter { (it.userId == userId || (householdId != null && it.householdId == householdId)) && it.deletedAt == null }
                 .map { it.uuid }
                 .toSet()
             daysMap.values.filter { it.mealPlanId in planIds }.sortedBy { it.dayIndex }

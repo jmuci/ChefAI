@@ -112,9 +112,23 @@ class MealPlanDaoTest {
         database.mealPlanDao().upsertMealPlan(someoneElses)
         database.mealPlanDao().upsertMealPlan(deleted)
 
-        val result = database.mealPlanDao().observeMealPlansForUser(userA.uuid).first()
+        val result = database.mealPlanDao().observeMealPlansForUser(userA.uuid, null).first()
 
         assertEquals(listOf(mine.uuid), result.map { it.uuid })
+    }
+
+    @Test
+    fun observeMealPlansForUser_includesHouseholdPlansOwnedByOthersButNotOtherHouseholds() = runTest {
+        val household = UuidV7Generator.newId()
+        val mine = mealPlan(userId = userA.uuid)
+        val shared = mealPlan(userId = userB.uuid, householdId = household)
+        val otherHousehold = mealPlan(userId = userB.uuid, householdId = UuidV7Generator.newId())
+        val personalOfB = mealPlan(userId = userB.uuid)
+        listOf(mine, shared, otherHousehold, personalOfB).forEach { database.mealPlanDao().upsertMealPlan(it) }
+
+        val result = database.mealPlanDao().observeMealPlansForUser(userA.uuid, household).first()
+
+        assertEquals(setOf(mine.uuid, shared.uuid), result.map { it.uuid }.toSet())
     }
 
     @Test
@@ -124,7 +138,7 @@ class MealPlanDaoTest {
         database.mealPlanDao().upsertMealPlan(older)
         database.mealPlanDao().upsertMealPlan(newer)
 
-        val result = database.mealPlanDao().observeMealPlansForUser(userA.uuid).first()
+        val result = database.mealPlanDao().observeMealPlansForUser(userA.uuid, null).first()
 
         assertEquals(listOf(newer.uuid, older.uuid), result.map { it.uuid })
     }
@@ -182,7 +196,7 @@ class MealPlanDaoTest {
         database.mealPlanDao().upsertDays(listOf(day(planTwo.uuid, dayIndex = 1)))
         database.mealPlanDao().upsertDays(listOf(day(someoneElsesPlan.uuid, dayIndex = 0)))
 
-        val result = database.mealPlanDao().observeDaysForUser(userA.uuid).first()
+        val result = database.mealPlanDao().observeDaysForUser(userA.uuid, null).first()
 
         assertEquals(listOf(1, 2), result.map { it.dayIndex })
     }
@@ -193,7 +207,7 @@ class MealPlanDaoTest {
         database.mealPlanDao().upsertMealPlan(deletedPlan)
         database.mealPlanDao().upsertDays(listOf(day(deletedPlan.uuid, dayIndex = 0)))
 
-        assertTrue(database.mealPlanDao().observeDaysForUser(userA.uuid).first().isEmpty())
+        assertTrue(database.mealPlanDao().observeDaysForUser(userA.uuid, null).first().isEmpty())
     }
 
     @Test
