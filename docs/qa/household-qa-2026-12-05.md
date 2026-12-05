@@ -89,20 +89,28 @@ backend `application.yaml` default and its comment still say `chefai.app`. Confi
 For other members the secondary line always says "Member", even on the Owner's row (which also
 carries the Owner badge). Seen on Bob's and Carol's screens.
 
-### F5 (Low, unverified) — no error feedback when the server is unreachable during sign-up
+### F5 (Low) — **NOT REPRODUCIBLE** — no error feedback when the server is unreachable during sign-up
 With the backend down (Docker had been quit to free RAM), tapping Create Account left the form
 unchanged for 6 s with no spinner and no error. Needs a retest with a deliberate outage and a longer
 wait; may just be a slow timeout with no loading state.
 
-### F6 (Low, unverified) — early grocery ticks lost
+### F6 (Low) — **NOT REPRODUCIBLE** — early grocery ticks lost
 Two ticks made on Alice right before the emulators were killed (host out of memory) were not in
 `shopping_list_checks` after reboot. Likely an artifact of the kill (`-no-snapshot`), but ticks do
 reach `SYNCED` within ~15 s when the app is left alone, so worth one retest with `force-stop`
 immediately after a tick.
 
+### Retest (2026-12-05, after the fixes)
+- **F5:** with airplane mode on, Create Account shows the snackbar "No internet connection. Please
+  check your network settings." within 1 s of the tap (logcat: `ENETUNREACH`). The original "nothing
+  happened" was a tap that never reached the button while the keyboard was dismissing; not an app bug.
+- **F6:** ticking an item and force-stopping the app in the same adb call, and ticking while offline
+  then force-stopping, both left the row in Room as `PENDING`; it synced on relaunch / reconnect.
+  The original loss came from killing the emulator process, which doesn't flush the DB.
+
 ## Improvements
 
-- **U1** Pending-invite card on the Household screen shows only "Expires In 7 days" — no household
+- **U1 (FIXED)** Pending-invite card on the Household screen shows only "Expires In 7 days" — no household
   name, no inviter. Accepting blind is a trust problem; include both (needs F1 fixed for the inviter).
 - **U2** ~~"Expires In 7 days" has a stray capital "In".~~ Fixed: shows the same absolute date as the owner row.
 - **U3** The household screen should say what is shared and what isn't ("Your recipes stay yours")

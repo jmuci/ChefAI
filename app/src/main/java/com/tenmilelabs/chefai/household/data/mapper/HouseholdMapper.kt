@@ -53,12 +53,13 @@ fun InvitePreviewResponse.toDomain(): HouseholdInvitePreview = HouseholdInvitePr
     inviterDisplayName = inviterDisplayName,
 )
 
-/** No names available from this shape — see [PendingHouseholdInvite]'s doc. */
 fun InviteSummaryResponse.toPendingInvite(): PendingHouseholdInvite = PendingHouseholdInvite(
     inviteId = UUID.fromString(id),
     householdId = UUID.fromString(householdId),
     expiresAt = expiresAt,
     createdAt = createdAt,
+    householdName = householdName,
+    inviterDisplayName = inviterDisplayName,
 )
 
 // ── Network → local cache ──────────────────────────────────────────────────────────────────
@@ -85,6 +86,8 @@ fun InviteSummaryResponse.toPendingInviteEntity(): HouseholdInviteEntity = House
     householdId = UUID.fromString(householdId),
     expiresAt = expiresAt,
     createdAt = createdAt,
+    householdName = householdName,
+    inviterDisplayName = inviterDisplayName,
 )
 
 fun HouseholdInviteEntity.toDomain(): PendingHouseholdInvite = PendingHouseholdInvite(
@@ -92,6 +95,8 @@ fun HouseholdInviteEntity.toDomain(): PendingHouseholdInvite = PendingHouseholdI
     householdId = householdId,
     expiresAt = expiresAt,
     createdAt = createdAt,
+    householdName = householdName,
+    inviterDisplayName = inviterDisplayName,
 )
 
 // ── Local cache → domain ───────────────────────────────────────────────────────────────────
