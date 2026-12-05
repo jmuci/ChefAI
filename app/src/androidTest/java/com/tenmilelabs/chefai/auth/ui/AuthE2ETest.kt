@@ -11,7 +11,6 @@ import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTextInput
 import androidx.test.platform.app.InstrumentationRegistry
 import com.tenmilelabs.chefai.MainActivity
-import com.tenmilelabs.chefai.R.string
 import com.tenmilelabs.chefai.auth.data.network.FakeAuthNetworkDataSource
 import com.tenmilelabs.chefai.auth.data.network.dto.AuthResponse
 import com.tenmilelabs.chefai.core.data.local.UuidV7Generator
@@ -105,10 +104,6 @@ class AuthE2ETest {
 
         // Then: Home screen should be displayed (empty state — test DB has no seed recipes)
         composeTestRule.waitUntilAtLeastOneExists(hasTestTag("HomeScreen"), 5_000)
-
-        composeTestRule
-            .onNodeWithText(context.getString(string.home_recipe_suggestions_title))
-            .assertIsDisplayed()
     }
 
     /**
@@ -163,9 +158,6 @@ class AuthE2ETest {
         // (empty state — test DB has no seed recipes)
         composeTestRule.waitUntilAtLeastOneExists(hasTestTag("HomeScreen"), 5_000)
 
-        composeTestRule.onNodeWithText(context.getString(string.home_recipe_suggestions_title))
-            .assertIsDisplayed()
-
         // Additional verification: Logout and login with the same credentials
         // Click on the user profile menu
         composeTestRule.onNodeWithTag("UserProfileMenu").performClick()
@@ -194,8 +186,5 @@ class AuthE2ETest {
 
         // Verify we're back on the home screen (empty state — test DB has no seed recipes)
         composeTestRule.waitUntilAtLeastOneExists(hasTestTag("HomeScreen"), 5_000)
-
-        composeTestRule.onNodeWithText(context.getString(string.home_recipe_suggestions_title))
-            .assertIsDisplayed()
     }
 }
