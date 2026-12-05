@@ -60,7 +60,7 @@ so the UI was built for this; the data layer query was not widened. Needs
 Consequence: members cannot see, edit or tick anything on a shared plan or list. Scenarios 6–8
 cannot pass until B1 and B2 are both fixed.
 
-### F1 (High) — member names and avatars are blank everywhere
+### F1 (High) — **FIXED (backend PR + Android fallback)** — member names and avatars are blank everywhere
 `GET /api/v1/households/me` returns `displayName: ""` and `avatarUrl: ""` for every member (checked
 with curl). UI consequences:
 - Members list shows a "?" avatar with an empty name; rows are only distinguishable by "you" /
@@ -72,20 +72,20 @@ Looks like the backend household query joins a profile field that registration n
 username entered at sign-up is not used). Fix in backend; Android should also fall back to something
 (e.g. "Member 2") rather than an empty string.
 
-### F2 (Medium) — household screen is stale until re-entered
+### F2 (Medium) — **FIXED (15 s refresh while visible)** — household screen is stale until re-entered
 After Bob accepted, Alice's open Household screen kept showing "1 member" and the Bob pending
 invite until she left and re-opened the screen. Same on Bob/Alice after Carol left. ADR-014 accepts
 stale cache, but there is no pull-to-refresh, no refresh on resume, and no polling. Owner can click
 "Remove" on a member that already left.
 
-### F3 (Medium, config) — invite link host mismatch
+### F3 (Medium, config) — **FIXED (backend default now pocket-chef.app)** — invite link host mismatch
 Local backend default `inviteBaseUrl` = `https://chefai.app/invite`; the app manifest and
 `InviteLinkParser` only accept `pocket-chef.app`. `am start` with the `chefai.app` link →
 "unable to resolve Intent". ADR-014 Decision 6 says it was amended to `pocket-chef.app`, but the
 backend `application.yaml` default and its comment still say `chefai.app`. Confirm prod/staging set
 `INVITE_BASE_URL`; fix the default.
 
-### F4 (Low) — role subtitle wrong for the owner
+### F4 (Low) — **FIXED** — role subtitle wrong for the owner
 For other members the secondary line always says "Member", even on the Owner's row (which also
 carries the Owner badge). Seen on Bob's and Carol's screens.
 
@@ -104,7 +104,7 @@ immediately after a tick.
 
 - **U1** Pending-invite card on the Household screen shows only "Expires In 7 days" — no household
   name, no inviter. Accepting blind is a trust problem; include both (needs F1 fixed for the inviter).
-- **U2** "Expires In 7 days" has a stray capital "In".
+- **U2** ~~"Expires In 7 days" has a stray capital "In".~~ Fixed: shows the same absolute date as the owner row.
 - **U3** The household screen should say what is shared and what isn't ("Your recipes stay yours")
   before the user creates or joins; today only the invite landing says it.
 - **U4** After joining, offer to share an existing plan (opt-in) — currently there is no way.

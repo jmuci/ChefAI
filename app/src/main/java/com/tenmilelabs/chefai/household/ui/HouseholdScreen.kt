@@ -31,7 +31,10 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.repeatOnLifecycle
 import com.tenmilelabs.chefai.R
 import com.tenmilelabs.chefai.core.domain.model.HouseholdRole
 import com.tenmilelabs.chefai.core.ui.components.flat.FlatBlockButton
@@ -47,7 +50,10 @@ import com.tenmilelabs.chefai.household.domain.model.Household
 import com.tenmilelabs.chefai.household.domain.model.HouseholdInvite
 import com.tenmilelabs.chefai.household.domain.model.HouseholdMember
 import com.tenmilelabs.chefai.household.domain.model.PendingHouseholdInvite
+import kotlinx.coroutines.delay
 import java.util.UUID
+
+private const val HOUSEHOLD_REFRESH_INTERVAL_MS = 15_000L
 
 @Composable
 fun HouseholdScreen(
@@ -62,6 +68,19 @@ fun HouseholdScreen(
     val outstandingInvites by viewModel.outstandingInvites.collectAsStateWithLifecycle()
     val context = LocalContext.current
     val resources = LocalResources.current
+
+    // The roster and invite list live on the server and nothing pushes changes, so another
+    // member joining, leaving or accepting an invite would otherwise stay invisible until the
+    // screen was re-opened.
+    val lifecycleOwner = LocalLifecycleOwner.current
+    LaunchedEffect(lifecycleOwner) {
+        lifecycleOwner.repeatOnLifecycle(Lifecycle.State.STARTED) {
+            while (true) {
+                delay(HOUSEHOLD_REFRESH_INTERVAL_MS)
+                viewModel.onRefresh()
+            }
+        }
+    }
 
     LaunchedEffect(Unit) {
         viewModel.events.collect { event ->
@@ -259,7 +278,7 @@ fun HouseholdContent(
                 Text(
                     stringResource(
                         R.string.household_remove_member_confirm_message,
-                        member.displayName,
+                        member.displayName.ifBlank { stringResource(R.string.household_member_label) },
                     )
                 )
             },
@@ -437,10 +456,12 @@ private fun InboxInviteRow(
         Text(
             text = stringResource(
                 R.string.household_pending_invite_expires,
-                DateUtils.getRelativeTimeSpanString(
+                // Same absolute date the owner's outstanding-invite row shows; the relative span
+                // rendered a capitalised "In 7 days" mid-sentence.
+                DateUtils.formatDateTime(
+                    LocalContext.current,
                     invite.expiresAt,
-                    System.currentTimeMillis(),
-                    DateUtils.MINUTE_IN_MILLIS,
+                    DateUtils.FORMAT_ABBREV_MONTH or DateUtils.FORMAT_SHOW_DATE or DateUtils.FORMAT_NO_YEAR,
                 ),
             ),
             style = MaterialTheme.typography.bodyMedium,

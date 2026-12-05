@@ -46,6 +46,8 @@ fun HouseholdMemberRow(
     modifier: Modifier = Modifier,
 ) {
     val isOwner = member.role == HouseholdRole.OWNER
+    // An older server returns a blank name for password sign-ups; never render an empty row.
+    val name = member.displayName.ifBlank { stringResource(R.string.household_member_label) }
 
     Row(
         modifier = modifier
@@ -55,7 +57,7 @@ fun HouseholdMemberRow(
         verticalAlignment = Alignment.CenterVertically,
     ) {
         SquareAvatar(
-            initials = avatarInitials(member.displayName),
+            initials = avatarInitials(name),
             tone = if (isOwner) AvatarTone.Accent else AvatarTone.Neutral,
         )
         Column(
@@ -64,17 +66,21 @@ fun HouseholdMemberRow(
                 .padding(horizontal = 12.dp),
         ) {
             Text(
-                text = member.displayName,
+                text = name,
                 style = MaterialTheme.typography.labelLarge,
                 color = MaterialTheme.colorScheme.onBackground,
             )
-            Text(
-                text = stringResource(
-                    if (isCurrentUser) R.string.household_you_label else R.string.household_member_label,
-                ),
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
+            // The Owner tag already labels the owner's row, so another member's owner row gets no
+            // subtitle rather than a contradictory "Member".
+            if (isCurrentUser || !isOwner) {
+                Text(
+                    text = stringResource(
+                        if (isCurrentUser) R.string.household_you_label else R.string.household_member_label,
+                    ),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
         }
         when {
             isOwner -> FlatTag(text = stringResource(R.string.household_owner_label), tone = FlatTagTone.Accent)
