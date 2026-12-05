@@ -453,21 +453,31 @@ private fun InboxInviteRow(
             .padding(horizontal = 16.dp, vertical = 12.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Text(
-            text = stringResource(
-                R.string.household_pending_invite_expires,
-                // Same absolute date the owner's outstanding-invite row shows; the relative span
-                // rendered a capitalised "In 7 days" mid-sentence.
-                DateUtils.formatDateTime(
-                    LocalContext.current,
-                    invite.expiresAt,
-                    DateUtils.FORMAT_ABBREV_MONTH or DateUtils.FORMAT_SHOW_DATE or DateUtils.FORMAT_NO_YEAR,
-                ),
+        // Same absolute date the owner's outstanding-invite row shows; the relative span rendered
+        // a capitalised "In 7 days" mid-sentence.
+        val expires = stringResource(
+            R.string.household_pending_invite_expires,
+            DateUtils.formatDateTime(
+                LocalContext.current,
+                invite.expiresAt,
+                DateUtils.FORMAT_ABBREV_MONTH or DateUtils.FORMAT_SHOW_DATE or DateUtils.FORMAT_NO_YEAR,
             ),
-            style = MaterialTheme.typography.bodyMedium,
-            color = MaterialTheme.colorScheme.onBackground,
-            modifier = Modifier.weight(1f),
         )
+        Column(modifier = Modifier.weight(1f)) {
+            Text(
+                text = invite.householdName?.takeIf { it.isNotBlank() }
+                    ?: stringResource(R.string.household_pending_invite_unnamed),
+                style = MaterialTheme.typography.bodyLarge,
+                color = MaterialTheme.colorScheme.onBackground,
+            )
+            Text(
+                text = invite.inviterDisplayName?.takeIf { it.isNotBlank() }
+                    ?.let { stringResource(R.string.household_pending_invite_by, it, expires) }
+                    ?: expires,
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
         FlatButton(
             text = stringResource(R.string.household_decline_button),
             onClick = onDecline,
@@ -613,6 +623,8 @@ private fun previewPendingInvite() = PendingHouseholdInvite(
     householdId = UUID.randomUUID(),
     expiresAt = System.currentTimeMillis() + 3 * DateUtils.DAY_IN_MILLIS,
     createdAt = System.currentTimeMillis(),
+    householdName = "The Muci Household",
+    inviterDisplayName = "Ana",
 )
 
 @Preview(name = "Household – pending invites, light", showBackground = true)

@@ -54,6 +54,9 @@ data class InviteSummaryResponse(
     val useCount: Int,
     val expiresAt: Long,
     val createdAt: Long,
+    /** Present only on the invitee's own pending listing; absent from older servers. */
+    val householdName: String? = null,
+    val inviterDisplayName: String? = null,
 )
 
 @Serializable

@@ -58,7 +58,7 @@ import com.tenmilelabs.chefai.core.data.local.room.UuidConverters
         TagEntity::class,
         UserEntity::class
     ],
-    version = 18,
+    version = 19,
     exportSchema = true
 )
 @TypeConverters(UuidConverters::class)
@@ -502,5 +502,17 @@ val MIGRATION_17_18 = object : Migration(17, 18) {
             "CREATE INDEX IF NOT EXISTS `index_shopping_list_custom_items_mealPlanId` " +
                 "ON `shopping_list_custom_items` (`mealPlanId`)"
         )
+    }
+}
+
+/**
+ * Adds the household and inviter names to `household_invites`, so the in-app invite card can say
+ * who invited you to what. Nullable: the table is a read-through cache that is wholesale-replaced
+ * on the next refresh, which fills them in.
+ */
+val MIGRATION_18_19 = object : Migration(18, 19) {
+    override fun migrate(db: SupportSQLiteDatabase) {
+        db.execSQL("ALTER TABLE `household_invites` ADD COLUMN `householdName` TEXT")
+        db.execSQL("ALTER TABLE `household_invites` ADD COLUMN `inviterDisplayName` TEXT")
     }
 }

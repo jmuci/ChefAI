@@ -562,6 +562,8 @@
     <string name="household_share_chooser_title">Invite to household</string>
     <string name="household_pending_invites_title">Pending invites</string>
     <string name="household_pending_invite_expires">Expires %1$s</string>
+    <string name="household_pending_invite_unnamed">You\'ve been invited to a household</string>
+    <string name="household_pending_invite_by">Invited by %1$s · %2$s</string>
     <string name="household_revoke_invite_button">Revoke</string>
     <string name="household_pending_invite_link_label">Shareable link</string>
     <string name="household_accept_button">Accept</string>
