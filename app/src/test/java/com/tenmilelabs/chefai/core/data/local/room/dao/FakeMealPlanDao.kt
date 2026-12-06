@@ -32,8 +32,11 @@ class FakeMealPlanDao : MealPlanDao {
 
     override suspend fun getMealPlanById(uuid: UUID): MealPlanEntity? = plans[uuid]
 
+    override suspend fun getLiveMealPlanById(uuid: UUID): MealPlanEntity? =
+        plans[uuid]?.takeIf { it.deletedAt == null }
+
     override fun observeMealPlanById(uuid: UUID): Flow<MealPlanEntity?> =
-        plansFlow.map { it[uuid] }
+        plansFlow.map { plans -> plans[uuid]?.takeIf { it.deletedAt == null } }
 
     override suspend fun upsertMealPlan(mealPlan: MealPlanEntity) {
         plans[mealPlan.uuid] = mealPlan
