@@ -137,3 +137,50 @@ immediately after a tick.
 - Two members ticking the same item offline (LWW, ADR-014 Decision 7).
 - Bob ticking an item (blocked by B2); per-member edits to day assignments.
 - Decline invite, revoke invite, rename household, signed-out invite link, "already in a household".
+
+## Round 2 — two emulators + web (2026-12-05, main @ `e2dd0273`)
+
+**Setup:** Android debug build from `main` (all of #369–#371) → local backend on :8081 (branch with the
+backend names fix, Chef.ai_Backend#145 still unmerged); web (`chefai-web` `origin/main` @ `a4909e4`,
+`next dev`, `CHEFAI_API_URL` → :8081); `alice2` (owner) and `bob2` on emulators, `wendy2` in the browser.
+Fresh accounts, registered through each client's own UI.
+
+| # | Scenario | Result |
+|---|----------|--------|
+| 1 | Register on Android ×2 and web | Pass |
+| 2 | Alice creates household, invites bob2 by email | Pass |
+| 3 | Bob's pending card | **Pass (U1)** — "WebTest_Family · Invited by alice2 · Expires Dec 12" |
+| 4 | Accept → both rosters show real names, Alice's screen updates by itself (F1, F2) | Pass |
+| 5 | Invite the web user by email → web "Invites for you" → Accept | Pass, but see W1 |
+| 6 | Alice creates a plan → Bob and web see it ("Shared by alice2") | Pass; see A1, W2 |
+| 7 | Bob ticks an item → server `checked_by` = Bob → web "✓ by bob2", Alice "Checked by bob2" | Pass |
+| 8 | Web user ticks an item → Alice's list | Ticked, **attribution missing** — A2 |
+| 9 | Web user leaves → loses shared plans; Alice's screen drops to 2 members | Pass |
+| 10 | Owner (Alice) leaves with Bob remaining | Pass — ownership moves to Bob, Bob sees "Owner"/"1 member"; Alice's plan is un-shared server-side (`household_id` cleared) |
+| 11 | Decline invite on web → gone from owner's pending list | Pass |
+| 12 | Revoke invite on Android → web shows no invite | Pass |
+| 13 | Join on web by pasting an invite link | Pass |
+
+### New findings
+- **A1 (Medium) — FIXED (30 s foreground sync for household members)** A member's Android app only pulls on foreground, so a plan another member creates
+  does not appear while the app stays open; it appeared after backgrounding and resuming. The web shows
+  it on the next load.
+- **A2 (Medium) — FIXED (roster re-read once per unknown ticker)** The "Checked by …" line is blank for a member Alice's device has not cached yet. The
+  roster only refreshes while the Household screen is open, so wendy2's tick showed as checked with no
+  name. Refresh the roster on sync/foreground, or fall back to "a household member".
+- **W1 (Low)** Web "Invites for you" says "Invite to a household" with no name or inviter; Android now
+  shows both (the API already returns `householdName`/`inviterDisplayName`).
+- **W2 (Low)** Web meal plans default to "Just me"; a new member sees an empty week until switching to
+  "Family". Consider defaulting to Family for members.
+- **W3 (Low)** Web shopping-list quantities are scaled but not rounded or merged ("0.33 sliced",
+  "0.33 clove finely chopped + 2 cloves sliced + 13.33 g") where Android shows "1" / "3 cloves + 13 g".
+- **U8 (Low)** The week card says "1 meal planned · 15 items" while its "Open shopping list" opens the
+  whole plan's list ("0 of 42"). Known (list is per plan) but confusing.
+- **U6 (confirmed)** The owner's Leave dialog says "You'll lose access to the shared meal plan and
+  shopping list" and never mentions that ownership passes to another member.
+- **Debug builds hard-code `http://10.0.2.2:8080`** (`app/build.gradle.kts`), so `-PchefaiApiBaseUrl` is
+  ignored for debug; I had to edit the line temporarily to test against :8081.
+
+### Still not covered
+Two members ticking the same item offline; private-recipe visibility through the household; signed-out
+invite link; "already in a household"; invite landing page on the web (`/invite?token=`) with a valid token.

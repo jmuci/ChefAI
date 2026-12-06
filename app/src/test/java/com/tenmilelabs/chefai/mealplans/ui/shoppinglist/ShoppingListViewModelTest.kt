@@ -172,6 +172,66 @@ class ShoppingListViewModelTest {
     }
 
     @Test
+    fun `a ticker missing from the cached roster triggers one roster refresh`() = runTest {
+        val knownId = UUID.randomUUID()
+        val newcomerId = UUID.randomUUID()
+        val householdId = UUID.randomUUID()
+        mealPlanRepository.emitPlans(planWith(days = listOf(fullDay()), householdId = householdId))
+        shoppingListRepository.setIngredientsForRecipe(
+            recipeId,
+            listOf(PlannedIngredient(recipeId, 2, "Onion", 1.0, "cup")),
+        )
+        val before = Household(
+            uuid = householdId, name = "Kitchen", ownerId = knownId,
+            members = listOf(HouseholdMember(knownId, "Alex", "", HouseholdRole.OWNER)),
+        )
+        householdRepository.household = before
+        householdRepository.householdAfterRefresh = before.copy(
+            members = before.members + HouseholdMember(newcomerId, "Wendy", "", HouseholdRole.MEMBER),
+        )
+
+        createViewModel().uiState.test {
+            awaitItem()
+            shoppingListRepository.setChecked(planId, "onion", checked = true)
+            shoppingListRepository.setCheckedBy(planId, "onion", newcomerId)
+
+            var name: String? = null
+            while (name == null) {
+                val state = awaitItem() as? ShoppingListUiState.Success ?: continue
+                name = state.list.sections.single().items.single().checkedByName
+            }
+            assertThat(name).isEqualTo("Wendy")
+            assertThat(householdRepository.refreshCount).isEqualTo(1)
+            cancelAndIgnoreRemainingEvents()
+        }
+    }
+
+    @Test
+    fun `a known ticker does not trigger a roster refresh`() = runTest {
+        val checkerId = UUID.randomUUID()
+        val householdId = UUID.randomUUID()
+        mealPlanRepository.emitPlans(planWith(days = listOf(fullDay()), householdId = householdId))
+        shoppingListRepository.setIngredientsForRecipe(
+            recipeId,
+            listOf(PlannedIngredient(recipeId, 2, "Onion", 1.0, "cup")),
+        )
+        householdRepository.seedHousehold(
+            Household(
+                uuid = householdId, name = "Kitchen", ownerId = checkerId,
+                members = listOf(HouseholdMember(checkerId, "Alex", "", HouseholdRole.OWNER)),
+            )
+        )
+
+        createViewModel().uiState.test {
+            awaitItem()
+            shoppingListRepository.setChecked(planId, "onion", checked = true)
+            shoppingListRepository.setCheckedBy(planId, "onion", checkerId)
+            cancelAndIgnoreRemainingEvents()
+        }
+        assertThat(householdRepository.refreshCount).isEqualTo(0)
+    }
+
+    @Test
     fun `removing an item drops it from the list and emits ItemRemoved, undo brings it back`() = runTest {
         mealPlanRepository.emitPlans(planWith(days = listOf(fullDay())))
         shoppingListRepository.setIngredientsForRecipe(

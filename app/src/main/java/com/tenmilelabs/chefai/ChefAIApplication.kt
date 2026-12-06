@@ -4,15 +4,20 @@ import android.app.Application
 import androidx.hilt.work.HiltWorkerFactory
 import androidx.lifecycle.DefaultLifecycleObserver
 import androidx.lifecycle.LifecycleOwner
+import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.ProcessLifecycleOwner
+import androidx.lifecycle.lifecycleScope
+import androidx.lifecycle.repeatOnLifecycle
 import androidx.work.Configuration
 import coil3.ImageLoader
 import coil3.PlatformContext
 import coil3.SingletonImageLoader
 import com.tenmilelabs.chefai.auth.domain.SessionManager
 import com.tenmilelabs.chefai.auth.domain.model.UserSession
+import com.tenmilelabs.chefai.core.data.sync.HouseholdForegroundSync
 import com.tenmilelabs.chefai.core.data.sync.SyncScheduler
 import com.tenmilelabs.chefai.core.di.ApplicationScope
+import com.tenmilelabs.chefai.household.domain.repository.HouseholdRepository
 import com.tenmilelabs.chefai.home.data.repository.BundledSidecarImageRepair
 import com.tenmilelabs.chefai.recipes.data.local.MissingRecipeImageRepair
 import dagger.hilt.EntryPoint
@@ -21,6 +26,7 @@ import dagger.hilt.android.EntryPointAccessors
 import dagger.hilt.android.HiltAndroidApp
 import dagger.hilt.components.SingletonComponent
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import timber.log.Timber
 import timber.log.Timber.DebugTree
@@ -37,6 +43,7 @@ class ChefAIApplication : Application(), SingletonImageLoader.Factory, Configura
     @Inject lateinit var workerFactory: HiltWorkerFactory
     @Inject lateinit var syncScheduler: SyncScheduler
     @Inject lateinit var sessionManager: SessionManager
+    @Inject lateinit var householdRepository: HouseholdRepository
     @Inject lateinit var missingRecipeImageRepair: MissingRecipeImageRepair
     @Inject lateinit var bundledSidecarImageRepair: BundledSidecarImageRepair
     @Inject @field:ApplicationScope lateinit var applicationScope: CoroutineScope
@@ -76,6 +83,18 @@ class ChefAIApplication : Application(), SingletonImageLoader.Factory, Configura
                 }
             }
         )
+
+        // Household members pull each other's plans and ticks only while the app is in front.
+        val householdSync = HouseholdForegroundSync(
+            scheduler = syncScheduler,
+            isAuthenticated = { sessionManager.userSession.value is UserSession.Authenticated },
+            isInHousehold = { householdRepository.observeMyHousehold().first() != null },
+        )
+        ProcessLifecycleOwner.get().lifecycleScope.launch {
+            ProcessLifecycleOwner.get().lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
+                householdSync.run()
+            }
+        }
     }
 
     /**
