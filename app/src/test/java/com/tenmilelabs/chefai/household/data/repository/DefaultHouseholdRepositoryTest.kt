@@ -86,6 +86,36 @@ class DefaultHouseholdRepositoryTest {
     }
 
     @Test
+    fun `refresh after being removed drops others' shared plans and un-shares our own`() = runTest {
+        // Given a cached household with a plan another member owns and one of ours
+        dao.upsertHousehold(HouseholdEntity(householdId, "The Test Kitchen", ownerId, 0L, 0L))
+        val someoneElsesPlan = mealPlan(userId = ownerId, householdId = householdId)
+        val ownPlan = mealPlan(userId = currentUserId, householdId = householdId)
+        mealPlanDao.upsertMealPlan(someoneElsesPlan)
+        mealPlanDao.upsertMealPlan(ownPlan)
+
+        // When the server no longer lists a household for us (the owner removed us)
+        network.household = null
+        repository.refresh()
+
+        // Then the shared plan is gone and ours stays, unshared
+        assertThat(mealPlanDao.getMealPlanById(someoneElsesPlan.uuid)).isNull()
+        assertThat(mealPlanDao.getMealPlanById(ownPlan.uuid)?.householdId).isNull()
+    }
+
+    @Test
+    fun `refresh with the same household keeps its shared plans`() = runTest {
+        dao.upsertHousehold(HouseholdEntity(householdId, "The Test Kitchen", ownerId, 0L, 0L))
+        val someoneElsesPlan = mealPlan(userId = ownerId, householdId = householdId)
+        mealPlanDao.upsertMealPlan(someoneElsesPlan)
+        network.household = householdResponse()
+
+        repository.refresh()
+
+        assertThat(mealPlanDao.getMealPlanById(someoneElsesPlan.uuid)).isEqualTo(someoneElsesPlan)
+    }
+
+    @Test
     fun `refresh drops a locally cached invite the server no longer lists`() = runTest {
         val staleInviteId = UUID.randomUUID()
         dao.upsertInvites(listOf(HouseholdInviteEntity(staleInviteId, householdId, 0L, 0L)))

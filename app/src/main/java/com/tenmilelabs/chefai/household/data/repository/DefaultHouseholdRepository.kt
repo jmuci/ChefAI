@@ -60,11 +60,12 @@ class DefaultHouseholdRepository @Inject constructor(
         val pendingInvites = networkDataSource.listPendingInvites()
 
         transactionRunner {
-            if (household == null) {
-                householdDao.getCachedHouseholdId()?.let { householdDao.deleteHousehold(it) }
-            } else {
-                cacheHousehold(household)
-            }
+            // The server no longer lists the cached household for us: we were removed by the owner,
+            // it was deleted, or we joined another one elsewhere. Drop it as leaveHousehold does, so
+            // other members' plans don't stay open and editable here (QA 2026-12-05 F2).
+            val cachedId = householdDao.getCachedHouseholdId()
+            if (cachedId != null && cachedId != household?.id?.let(UUID::fromString)) dropHousehold(cachedId)
+            if (household != null) cacheHousehold(household)
 
             // Diff rather than blind-replace: an invite the server no longer lists (accepted,
             // declined, or revoked elsewhere) must disappear locally too.
@@ -103,11 +104,7 @@ class DefaultHouseholdRepository @Inject constructor(
         // Do NOT reset the sync cursor here — the backend bumps server_updated_at on household
         // rows at accept time and referenced recipes arrive via the gap clause, so a client-side
         // reset would only force a needless full re-pull (ADR-014 §0.6).
-        transactionRunner {
-            mealPlanDao.deleteHouseholdPlansNotOwnedBy(id, keepOwnedBy = userId)
-            mealPlanDao.clearHouseholdLinkForOwnPlans(id, userId)
-            householdDao.deleteHousehold(id)
-        }
+        transactionRunner { dropHousehold(id, userId) }
     }
 
     override suspend fun removeMember(userId: UUID): Result<Unit> = resultOf {
@@ -173,6 +170,19 @@ class DefaultHouseholdRepository @Inject constructor(
 
     private suspend fun requireCachedHouseholdId(): UUID =
         householdDao.getCachedHouseholdId() ?: throw IllegalStateException("No cached household")
+
+    /**
+     * Forgets household [id] locally: other members' plans go, our own stay but are unshared.
+     * With no signed-in user only the household rows are dropped (nothing to tell plans apart by).
+     * Call inside a transaction.
+     */
+    private suspend fun dropHousehold(id: UUID, userId: UUID? = sessionManager.getCurrentUserId()) {
+        if (userId != null) {
+            mealPlanDao.deleteHouseholdPlansNotOwnedBy(id, keepOwnedBy = userId)
+            mealPlanDao.clearHouseholdLinkForOwnPlans(id, userId)
+        }
+        householdDao.deleteHousehold(id)
+    }
 
     private fun requireCurrentUserId(): UUID =
         sessionManager.getCurrentUserId() ?: throw IllegalStateException("No authenticated user")
