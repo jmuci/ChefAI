@@ -94,7 +94,7 @@ class DefaultMealPlanRepository @Inject constructor(
         return try {
             val response = mealPlanNetworkDataSource.generateMealPlan(planId.toString())
             // Immediately update local status to GENERATING so UI reflects it
-            mealPlanDao.getMealPlanById(planId)?.let { existing ->
+            mealPlanDao.getLiveMealPlanById(planId)?.let { existing ->
                 mealPlanDao.upsertMealPlan(
                     existing.copy(
                         status = response.status,
@@ -147,7 +147,7 @@ class DefaultMealPlanRepository @Inject constructor(
      * @return the number of days written, or `null` if [planId] has no local row to attach them to.
      */
     private suspend fun applyGeneratedDays(planId: UUID, days: List<MealPlanDay>): Int? {
-        val existing = mealPlanDao.getMealPlanById(planId) ?: return null
+        val existing = mealPlanDao.getLiveMealPlanById(planId) ?: return null
         if (days.isEmpty()) return 0
 
         transactionRunner {
@@ -233,7 +233,7 @@ class DefaultMealPlanRepository @Inject constructor(
         slot: MealSlot,
         recipeId: UUID,
     ): Boolean {
-        val existing = mealPlanDao.getMealPlanById(planId) ?: return false
+        val existing = mealPlanDao.getLiveMealPlanById(planId) ?: return false
         transactionRunner {
             val day = mealPlanDao.getDaysForMealPlan(planId).firstOrNull { it.dayIndex == dayIndex }
                 ?: MealPlanDayEntity(
@@ -262,7 +262,7 @@ class DefaultMealPlanRepository @Inject constructor(
         slot: MealSlot,
         recipeId: UUID,
     ): Boolean {
-        val existing = mealPlanDao.getMealPlanById(planId) ?: return false
+        val existing = mealPlanDao.getLiveMealPlanById(planId) ?: return false
         transactionRunner {
             val days = mealPlanDao.getDaysForMealPlan(planId)
             val target = days.firstOrNull { it.dayIndex == dayIndex }
@@ -319,7 +319,7 @@ class DefaultMealPlanRepository @Inject constructor(
     }
 
     override suspend fun appendRecipeAsNewDay(planId: UUID, slot: MealSlot, recipeId: UUID): Boolean {
-        val existing = mealPlanDao.getMealPlanById(planId) ?: return false
+        val existing = mealPlanDao.getLiveMealPlanById(planId) ?: return false
         transactionRunner {
             val preferences = existing.toDomain(emptyList()).preferences
             val lastIndex = mealPlanDao.getDaysForMealPlan(planId).maxOfOrNull { it.dayIndex } ?: -1
@@ -345,7 +345,7 @@ class DefaultMealPlanRepository @Inject constructor(
     }
 
     override suspend fun moveMeal(planId: UUID, from: MealRef, to: MealRef): Boolean {
-        val existing = mealPlanDao.getMealPlanById(planId) ?: return false
+        val existing = mealPlanDao.getLiveMealPlanById(planId) ?: return false
         var moved = false
         transactionRunner {
             val days = mealPlanDao.getDaysForMealPlan(planId)
@@ -368,7 +368,7 @@ class DefaultMealPlanRepository @Inject constructor(
     }
 
     override suspend fun removeMeal(planId: UUID, dayId: UUID, slot: MealSlot): RemovedMeal? {
-        val existing = mealPlanDao.getMealPlanById(planId) ?: return null
+        val existing = mealPlanDao.getLiveMealPlanById(planId) ?: return null
         val removed = transactionRunner {
             val day = mealPlanDao.getDayById(dayId)?.takeIf { it.mealPlanId == planId }
             val recipeId = day?.recipeIn(slot)
@@ -387,7 +387,7 @@ class DefaultMealPlanRepository @Inject constructor(
     }
 
     override suspend fun restoreMeal(meal: RemovedMeal): Boolean {
-        val existing = mealPlanDao.getMealPlanById(meal.planId) ?: return false
+        val existing = mealPlanDao.getLiveMealPlanById(meal.planId) ?: return false
         val restored = transactionRunner {
             val day = mealPlanDao.getDayById(meal.dayId)?.takeIf { it.mealPlanId == meal.planId }
             if (day == null || day.recipeIn(meal.slot) != null) {

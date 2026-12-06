@@ -20,11 +20,19 @@ class HouseholdForegroundSyncTest {
 
     private val scheduler = CountingScheduler()
 
-    private fun sync(authenticated: Boolean = true, inHousehold: Boolean = true) =
+    private var inHousehold = true
+    private var refreshCount = 0
+    private var refreshRemovesUs = false
+
+    private fun sync(authenticated: Boolean = true) =
         HouseholdForegroundSync(
             scheduler = scheduler,
             isAuthenticated = { authenticated },
             isInHousehold = { inHousehold },
+            refreshHousehold = {
+                refreshCount++
+                if (refreshRemovesUs) inHousehold = false
+            },
             intervalMs = 1_000L,
         )
 
@@ -34,14 +42,32 @@ class HouseholdForegroundSyncTest {
         advanceTimeBy(3_500L)
         job.cancel()
         assertThat(scheduler.immediateSyncCount).isEqualTo(3)
+        assertThat(refreshCount).isEqualTo(3)
+    }
+
+    @Test
+    fun `stops syncing once a refresh finds we were removed`() = runTest {
+        // Given the next household refresh reports we are no longer a member
+        refreshRemovesUs = true
+
+        // When a few intervals pass
+        val job = launch { sync().run() }
+        advanceTimeBy(3_500L)
+        job.cancel()
+
+        // Then it refreshed once, found no household, and never synced or refreshed again
+        assertThat(refreshCount).isEqualTo(1)
+        assertThat(scheduler.immediateSyncCount).isEqualTo(0)
     }
 
     @Test
     fun `does nothing outside a household`() = runTest {
-        val job = launch { sync(inHousehold = false).run() }
+        inHousehold = false
+        val job = launch { sync().run() }
         advanceTimeBy(3_500L)
         job.cancel()
         assertThat(scheduler.immediateSyncCount).isEqualTo(0)
+        assertThat(refreshCount).isEqualTo(0)
     }
 
     @Test

@@ -89,6 +89,10 @@ class ChefAIApplication : Application(), SingletonImageLoader.Factory, Configura
             scheduler = syncScheduler,
             isAuthenticated = { sessionManager.userSession.value is UserSession.Authenticated },
             isInHousehold = { householdRepository.observeMyHousehold().first() != null },
+            // A failed refresh (offline) keeps the cached household; the sync still runs.
+            refreshHousehold = {
+                householdRepository.refresh().onFailure { Timber.d(it, "Household refresh failed") }
+            },
         )
         ProcessLifecycleOwner.get().lifecycleScope.launch {
             ProcessLifecycleOwner.get().lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {

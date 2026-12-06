@@ -207,6 +207,39 @@ class DefaultMealPlanRepositoryTest {
         }
     }
 
+    // --- Deleted plans (QA 2026-12-05 F2) ---
+
+    @Test
+    fun `observeMealPlan emits null once the plan is deleted, so open screens close`() = runTest {
+        val plan = planWithOneDay()
+        repository.createMealPlan(plan)
+
+        repository.observeMealPlan(plan.uuid).test {
+            assertThat(awaitItem()).isNotNull()
+
+            // A tombstone pulled from another member's delete looks the same as a local one
+            repository.deleteMealPlan(plan.uuid)
+
+            assertThat(expectMostRecentItem()).isNull()
+        }
+    }
+
+    @Test
+    fun `edits to a deleted plan are refused and leave it untouched`() = runTest {
+        val plan = planWithOneDay()
+        repository.createMealPlan(plan)
+        repository.deleteMealPlan(plan.uuid)
+        val tombstone = requireNotNull(mealPlanDao.getMealPlanById(plan.uuid))
+        val day = plan.days.single()
+
+        val assigned = repository.assignRecipeToSlot(plan.uuid, day.dayIndex, MealSlot.DINNER, UUID.randomUUID())
+        val removed = repository.removeMeal(plan.uuid, day.uuid, MealSlot.DINNER)
+
+        assertThat(assigned).isFalse()
+        assertThat(removed).isNull()
+        assertThat(mealPlanDao.getMealPlanById(plan.uuid)).isEqualTo(tombstone)
+    }
+
     // --- assignRecipeToSlot ---
 
     @Test

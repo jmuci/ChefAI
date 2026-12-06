@@ -26,10 +26,17 @@ interface MealPlanDao {
     )
     fun observeMealPlansForUser(userId: UUID, householdId: UUID?): Flow<List<MealPlanEntity>>
 
+    /** Includes tombstones: sync needs them. UI-facing reads and edits use [getLiveMealPlanById]. */
     @Query("SELECT * FROM meal_plans WHERE uuid = :uuid")
     suspend fun getMealPlanById(uuid: UUID): MealPlanEntity?
 
-    @Query("SELECT * FROM meal_plans WHERE uuid = :uuid")
+    /** A plan that has not been deleted, here or by another household member (pulled tombstone). */
+    @Query("SELECT * FROM meal_plans WHERE uuid = :uuid AND deletedAt IS NULL")
+    suspend fun getLiveMealPlanById(uuid: UUID): MealPlanEntity?
+
+    // Emits null once the plan is deleted, so open screens switch to their not-found state
+    // instead of staying editable on a tombstone.
+    @Query("SELECT * FROM meal_plans WHERE uuid = :uuid AND deletedAt IS NULL")
     fun observeMealPlanById(uuid: UUID): Flow<MealPlanEntity?>
 
     @Upsert
