@@ -162,10 +162,10 @@ Fresh accounts, registered through each client's own UI.
 | 13 | Join on web by pasting an invite link | Pass |
 
 ### New findings
-- **A1 (Medium)** A member's Android app only pulls on foreground, so a plan another member creates
+- **A1 (Medium) — FIXED (30 s foreground sync for household members)** A member's Android app only pulls on foreground, so a plan another member creates
   does not appear while the app stays open; it appeared after backgrounding and resuming. The web shows
   it on the next load.
-- **A2 (Medium)** The "Checked by …" line is blank for a member Alice's device has not cached yet. The
+- **A2 (Medium) — FIXED (roster re-read once per unknown ticker)** The "Checked by …" line is blank for a member Alice's device has not cached yet. The
   roster only refreshes while the Household screen is open, so wendy2's tick showed as checked with no
   name. Refresh the roster on sync/foreground, or fall back to "a household member".
 - **W1 (Low)** Web "Invites for you" says "Invite to a household" with no name or inviter; Android now

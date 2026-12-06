@@ -24,6 +24,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.stateIn
@@ -74,6 +75,30 @@ class ShoppingListViewModel @Inject constructor(
 
     /** The text in the "add an item" box. Kept out of [uiState] so typing doesn't rebuild the list. */
     val draft: StateFlow<String> = _draft.asStateFlow()
+
+    init {
+        // A member who joined after this device last read the roster can tick an item before the
+        // cached roster knows their name, which leaves the "Checked by" line blank. Re-read the
+        // roster once per unknown ticker; the ids tried are remembered so a member who has since
+        // left (and so never appears) cannot cause a refresh loop.
+        viewModelScope.launch {
+            val tried = mutableSetOf<UUID>()
+            combine(
+                shoppingListRepository.observeCheckedState(mealPlanId),
+                householdRepository.observeMyHousehold(),
+            ) { checkedState, household ->
+                if (household == null) {
+                    emptySet()
+                } else {
+                    checkedState.checkedByUserIds.values.toSet() - household.members.map { it.userId }.toSet()
+                }
+            }
+                .distinctUntilChanged()
+                .collect { unknown ->
+                    if (tried.addAll(unknown)) householdRepository.refresh()
+                }
+        }
+    }
 
     val uiState: StateFlow<ShoppingListUiState> = mealPlanRepository.observeMealPlan(mealPlanId)
         .flatMapLatest { plan ->
