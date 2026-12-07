@@ -311,6 +311,9 @@ interface RecipeDao {
      * No FTS4, no ranking, no stemming: at the local corpus size (a single device's synced
      * recipes) a `LIKE` scan is sub-millisecond, and this is a deliberate degradation the UI
      * flags to the user, not a second source of truth to keep polished.
+     *
+     * [query] must already be `LIKE`-escaped with `\` (`escapeForLike()` in
+     * `DefaultRecipeSearchRepository`), so `_` and `%` match themselves.
      */
     @Transaction
     @Query(
@@ -319,16 +322,16 @@ interface RecipeDao {
         WHERE r.deletedAt IS NULL
           AND $VISIBLE_TO_USER
           AND (
-            r.title LIKE '%' || :query || '%'
+            r.title LIKE '%' || :query || '%' ESCAPE '\'
             OR EXISTS (
                 SELECT 1 FROM recipe_tags rt
                 INNER JOIN tags t ON t.uuid = rt.tagId
-                WHERE rt.recipeId = r.uuid AND rt.deletedAt IS NULL AND t.displayName LIKE '%' || :query || '%'
+                WHERE rt.recipeId = r.uuid AND rt.deletedAt IS NULL AND t.displayName LIKE '%' || :query || '%' ESCAPE '\'
             )
             OR EXISTS (
                 SELECT 1 FROM recipe_labels rl
                 INNER JOIN labels l ON l.uuid = rl.labelId
-                WHERE rl.recipeId = r.uuid AND rl.deletedAt IS NULL AND l.displayName LIKE '%' || :query || '%'
+                WHERE rl.recipeId = r.uuid AND rl.deletedAt IS NULL AND l.displayName LIKE '%' || :query || '%' ESCAPE '\'
             )
           )
         ORDER BY r.updatedAt DESC

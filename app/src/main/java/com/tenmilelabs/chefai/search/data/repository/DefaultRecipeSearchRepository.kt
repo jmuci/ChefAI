@@ -64,7 +64,7 @@ class DefaultRecipeSearchRepository @Inject constructor(
         // Scoped to what this session may see: Room still holds the rows of accounts that signed
         // out on this device. No session yet means nothing to show, not everything.
         val userId = sessionManager.getCurrentUserId()
-        val rows = if (userId == null) emptyList() else recipeDao.searchRecipesWithDetails(query, limit, userId)
+        val rows = if (userId == null) emptyList() else recipeDao.searchRecipesWithDetails(query.escapeForLike(), limit, userId)
         return RecipeSearchOutcome(
             results = rows.toRecipePreviewDomain(),
             hasMore = false,
@@ -72,3 +72,11 @@ class DefaultRecipeSearchRepository @Inject constructor(
         )
     }
 }
+
+/**
+ * Escapes `LIKE` wildcards so the local fallback matches the user's text literally: unescaped, a
+ * `_` matches any one character and a `%` any run, so an offline search for `___` returned every recipe
+ * (QA 2026-12-05 F15). Pairs with `ESCAPE '\'` in [RecipeDao.searchRecipesWithDetails].
+ */
+internal fun String.escapeForLike(): String =
+    replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")

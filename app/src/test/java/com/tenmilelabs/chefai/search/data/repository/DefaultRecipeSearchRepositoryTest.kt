@@ -247,4 +247,25 @@ class DefaultRecipeSearchRepositoryTest {
         // Then the other account's private recipe is not among the results
         assertThat(outcome.results.map { it.uuid }).containsExactly(own, household, public)
     }
+
+    @Test
+    fun `the local fallback escapes LIKE wildcards so they match literally`() = runTest {
+        // Given an offline device
+        authenticatedSession()
+        coEvery { fakeApiService.search(any(), any(), any()) } returns RecipeSearchNetworkResult.Error("offline")
+        val literal = seedLocalRecipe("100% rye_bread", creatorId = currentUserId)
+        seedLocalRecipe("1000 rye breads", creatorId = currentUserId)
+
+        // When searching for text containing `%` and `_`
+        val outcome = repository().search("100% rye_", 20, 0)
+
+        // Then the DAO gets them escaped, and only the literal match comes back
+        assertThat(fakeRecipeDao.lastSearchQuery).isEqualTo("""100\% rye\_""")
+        assertThat(outcome.results.map { it.uuid }).containsExactly(literal)
+    }
+
+    @Test
+    fun `escapeForLike escapes the escape character first`() {
+        assertThat("""a\b%c_d""".escapeForLike()).isEqualTo("""a\\b\%c\_d""")
+    }
 }

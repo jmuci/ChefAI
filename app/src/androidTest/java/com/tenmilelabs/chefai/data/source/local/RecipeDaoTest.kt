@@ -208,6 +208,21 @@ class RecipeDaoTest {
     }
 
     @Test
+    fun searchRecipesWithDetails_escapedWildcardsMatchLiterally() = runTest {
+        // GIVEN - a recipe whose title has a literal underscore, and one that doesn't
+        val literal = recipe1.copy(title = "rye_bread")
+        val other = recipe2.copy(title = "ryexbread")
+        database.recipeDao().upsertRecipe(literal)
+        database.recipeDao().upsertRecipe(other)
+
+        // WHEN - searching for an escaped `_` (QA F15)
+        val searched = database.recipeDao().searchRecipesWithDetails("""rye\_""", 50, testUser.uuid)
+
+        // THEN - only the literal match comes back; `_` is not a single-character wildcard
+        assertEquals(listOf(literal.uuid), searched.map { it.recipe.uuid })
+    }
+
+    @Test
     fun softDelete_causesObserveRecipeWithDetailsToEmitNull() = runTest {
         // GIVEN - a recipe exists
         database.recipeDao().upsertRecipe(recipe1)

@@ -385,7 +385,15 @@ class FakeRecipeDao : RecipeDao {
     // --- Search (offline/anonymous fallback) ---
 
     /** Mirrors the real `LIKE`-based query's semantics: title OR an active tag/label match. */
+    /** The (already `LIKE`-escaped) query the last [searchRecipesWithDetails] call received. */
+    var lastSearchQuery: String? = null
+        private set
+
     override suspend fun searchRecipesWithDetails(query: String, limit: Int, userId: UUID): List<RecipeWithDetails> {
+        lastSearchQuery = query
+        // The real query uses `ESCAPE '\'`; undo the escaping so `contains` sees the literal text.
+        @Suppress("NAME_SHADOWING")
+        val query = query.replace(Regex("""\\(.)"""), "$1")
         return recipes.values
             .filter { it.deletedAt == null && it.isVisibleTo(userId) }
             .filter { recipe ->
