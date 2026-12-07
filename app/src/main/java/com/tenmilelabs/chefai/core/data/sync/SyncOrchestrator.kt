@@ -937,27 +937,44 @@ class SyncOrchestrator @Inject constructor(
 
         // A backend that does not store startDate yet echoes the plan back without it; keep the
         // local one rather than letting the pull snap the plan back to its createdAt date.
+        // A newer pull over a still-PENDING plan (edited while this sync was running): slots edited
+        // here after the pulled copy's stamp are kept, and the plan stays PENDING so they push next
+        // — the same per-slot rule the server applies (ADR-014, December 2026 amendment).
+        val keepLocalSlots = !serverDecided && localPlan?.syncState == SyncState.PENDING
+        val currentDays = mealPlanDao.getDaysForMealPlan(planUuid)
+        val localById = if (keepLocalSlots) currentDays.associateBy { it.uuid } else emptyMap()
+        var keptLocalSlot = false
+
         val entity = dto.toMealPlanEntity().let { pulled ->
             if (pulled.startEpochDay == null) pulled.copy(startEpochDay = localPlan?.startEpochDay) else pulled
         }
-        mealPlanDao.upsertMealPlan(entity)
 
         // "Cooked" is local-only state the sync payload knows nothing about, so capture it before
         // the replace below and carry it forward. Keyed by dayIndex rather than day uuid: the
         // server re-issues day rows with its own ids when it regenerates a plan, but the position
         // in the week is what the user marked cooked.
-        val previousDays = mealPlanDao.getDaysForMealPlan(planUuid).associateBy { it.dayIndex }
+        val previousDays = currentDays.associateBy { it.dayIndex }
 
+        val pulledDays = dto.days.map { dayDto ->
+            val pulled = dropUnknownRecipes(dayDto.toMealPlanDayEntity(planUuid, planUpdatedAt = dto.updatedAt))
+                .carryForwardCookedMarks(previousDays)
+            val local = localById[pulled.uuid] ?: return@map pulled
+            var merged = pulled
+            if (local.lunchUpdatedAt > pulled.lunchUpdatedAt) {
+                merged = merged.copy(lunchRecipeId = local.lunchRecipeId, lunchUpdatedAt = local.lunchUpdatedAt, lunchCookedAt = local.lunchCookedAt)
+                keptLocalSlot = true
+            }
+            if (local.dinnerUpdatedAt > pulled.dinnerUpdatedAt) {
+                merged = merged.copy(dinnerRecipeId = local.dinnerRecipeId, dinnerUpdatedAt = local.dinnerUpdatedAt, dinnerCookedAt = local.dinnerCookedAt)
+                keptLocalSlot = true
+            }
+            merged
+        }
+
+        mealPlanDao.upsertMealPlan(if (keptLocalSlot) entity.copy(syncState = SyncState.PENDING) else entity)
         // Always replace days — server is authoritative (especially after generation)
         mealPlanDao.deleteDaysForMealPlan(planUuid)
-        if (dto.days.isNotEmpty()) {
-            mealPlanDao.upsertDays(
-                dto.days.map { dayDto ->
-                    dropUnknownRecipes(dayDto.toMealPlanDayEntity(planUuid))
-                        .carryForwardCookedMarks(previousDays)
-                }
-            )
-        }
+        if (pulledDays.isNotEmpty()) mealPlanDao.upsertDays(pulledDays)
     }
 
     /**

@@ -255,7 +255,9 @@ fun MealPlanDayEntity.toSyncDto(): SyncMealPlanDayDto = SyncMealPlanDayDto(
     uuid = uuid.toString(),
     dayIndex = dayIndex,
     dinnerRecipeId = dinnerRecipeId?.toString(),
-    lunchRecipeId = lunchRecipeId?.toString()
+    lunchRecipeId = lunchRecipeId?.toString(),
+    dinnerUpdatedAt = dinnerUpdatedAt,
+    lunchUpdatedAt = lunchUpdatedAt,
 )
 
 // --- Meal Plan: Pull direction (DTO → Entity) ---
@@ -277,12 +279,15 @@ fun SyncMealPlanDto.toMealPlanEntity(): MealPlanEntity = MealPlanEntity(
     startEpochDay = startDate?.let { runCatching { LocalDate.parse(it).toEpochDay() }.getOrNull() },
 )
 
-fun SyncMealPlanDayDto.toMealPlanDayEntity(mealPlanId: UUID): MealPlanDayEntity = MealPlanDayEntity(
+/** @param planUpdatedAt the pulled plan's `updatedAt`, standing in for a slot stamp the server doesn't have. */
+fun SyncMealPlanDayDto.toMealPlanDayEntity(mealPlanId: UUID, planUpdatedAt: Long): MealPlanDayEntity = MealPlanDayEntity(
     uuid = UUID.fromString(uuid),
     mealPlanId = mealPlanId,
     dayIndex = dayIndex,
     dinnerRecipeId = dinnerRecipeId?.let { UUID.fromString(it) },
-    lunchRecipeId = lunchRecipeId?.let { UUID.fromString(it) }
+    lunchRecipeId = lunchRecipeId?.let { UUID.fromString(it) },
+    dinnerUpdatedAt = dinnerUpdatedAt ?: planUpdatedAt,
+    lunchUpdatedAt = lunchUpdatedAt ?: planUpdatedAt,
 )
 
 // --- Grocery List: Push direction (Entity → DTO) ---

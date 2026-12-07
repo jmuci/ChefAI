@@ -736,6 +736,33 @@ class DefaultMealPlanRepositoryTest {
     }
 
     @Test
+    fun `slot edits stamp only the slot they change, with the plan's new updatedAt (QA F3)`() = runTest {
+        // Given a plan whose day was stamped when it was created
+        val plan = planWithOneDay()
+        repository.createMealPlan(plan)
+        val day = plan.days.single()
+        val created = mealPlanDao.getDaysForMealPlan(plan.uuid).single()
+        val createdAt = requireNotNull(mealPlanDao.getMealPlanById(plan.uuid)).updatedAt
+        assertThat(created.lunchUpdatedAt).isEqualTo(createdAt)
+        assertThat(created.dinnerUpdatedAt).isEqualTo(createdAt)
+
+        // When dinner is removed
+        repository.removeMeal(plan.uuid, day.uuid, MealSlot.DINNER)
+
+        // Then only dinner carries the new stamp, which matches the plan's
+        val afterRemove = mealPlanDao.getDaysForMealPlan(plan.uuid).single()
+        val removedAt = requireNotNull(mealPlanDao.getMealPlanById(plan.uuid)).updatedAt
+        assertThat(afterRemove.dinnerUpdatedAt).isEqualTo(removedAt)
+        assertThat(afterRemove.lunchUpdatedAt).isEqualTo(createdAt)
+
+        // And assigning lunch later stamps lunch only
+        repository.assignRecipeToSlot(plan.uuid, day.dayIndex, MealSlot.LUNCH, UUID.randomUUID())
+        val afterAssign = mealPlanDao.getDaysForMealPlan(plan.uuid).single()
+        assertThat(afterAssign.lunchUpdatedAt).isEqualTo(requireNotNull(mealPlanDao.getMealPlanById(plan.uuid)).updatedAt)
+        assertThat(afterAssign.dinnerUpdatedAt).isEqualTo(removedAt)
+    }
+
+    @Test
     fun `removeMeal on an empty slot or unknown day changes nothing`() = runTest {
         val plan = planWithOneDay()
         repository.createMealPlan(plan)

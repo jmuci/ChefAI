@@ -1,5 +1,6 @@
 package com.tenmilelabs.chefai.core.data.local.room
 
+import androidx.room.ColumnInfo
 import androidx.room.Entity
 import androidx.room.ForeignKey
 import androidx.room.Index
@@ -36,6 +37,16 @@ data class MealPlanDayEntity(
     val dinnerCookedAt: Long? = null,
     /** Epoch millis the user marked lunch cooked. See [dinnerCookedAt]. */
     val lunchCookedAt: Long? = null,
+    /**
+     * When the dinner slot's recipe last changed (epoch millis). Synced: the server merges a plan's
+     * days slot by slot on this stamp, so two members editing different slots both keep their edit
+     * (ADR-014, December 2026 amendment). Every write that changes [dinnerRecipeId] must set it.
+     */
+    @ColumnInfo(defaultValue = "0")
+    val dinnerUpdatedAt: Long = 0L,
+    /** As [dinnerUpdatedAt], for [lunchRecipeId]. */
+    @ColumnInfo(defaultValue = "0")
+    val lunchUpdatedAt: Long = 0L,
 )
 
 /**

@@ -58,7 +58,7 @@ import com.tenmilelabs.chefai.core.data.local.room.UuidConverters
         TagEntity::class,
         UserEntity::class
     ],
-    version = 19,
+    version = 20,
     exportSchema = true
 )
 @TypeConverters(UuidConverters::class)
@@ -514,5 +514,25 @@ val MIGRATION_18_19 = object : Migration(18, 19) {
     override fun migrate(db: SupportSQLiteDatabase) {
         db.execSQL("ALTER TABLE `household_invites` ADD COLUMN `householdName` TEXT")
         db.execSQL("ALTER TABLE `household_invites` ADD COLUMN `inviterDisplayName` TEXT")
+    }
+}
+
+/**
+ * Adds per-slot edit stamps to `meal_plan_days` (ADR-014, "meal-plan slots merge per slot"),
+ * backfilled from the parent plan's `updatedAt` — the time the whole plan, and so every slot in it,
+ * was last known to change. That makes an upgraded device push exactly what the old whole-plan rule
+ * would have decided until a slot is edited again.
+ */
+val MIGRATION_19_20 = object : Migration(19, 20) {
+    override fun migrate(db: SupportSQLiteDatabase) {
+        db.execSQL("ALTER TABLE `meal_plan_days` ADD COLUMN `dinnerUpdatedAt` INTEGER NOT NULL DEFAULT 0")
+        db.execSQL("ALTER TABLE `meal_plan_days` ADD COLUMN `lunchUpdatedAt` INTEGER NOT NULL DEFAULT 0")
+        db.execSQL(
+            """
+            UPDATE `meal_plan_days`
+            SET `dinnerUpdatedAt` = (SELECT `updatedAt` FROM `meal_plans` WHERE `meal_plans`.`uuid` = `meal_plan_days`.`mealPlanId`),
+                `lunchUpdatedAt` = (SELECT `updatedAt` FROM `meal_plans` WHERE `meal_plans`.`uuid` = `meal_plan_days`.`mealPlanId`)
+            """.trimIndent()
+        )
     }
 }

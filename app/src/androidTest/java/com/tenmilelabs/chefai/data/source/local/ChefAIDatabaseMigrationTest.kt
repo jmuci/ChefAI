@@ -10,6 +10,7 @@ import com.tenmilelabs.chefai.core.data.local.room.dao.MIGRATION_15_16
 import com.tenmilelabs.chefai.core.data.local.room.dao.MIGRATION_16_17
 import com.tenmilelabs.chefai.core.data.local.room.dao.MIGRATION_17_18
 import com.tenmilelabs.chefai.core.data.local.room.dao.MIGRATION_18_19
+import com.tenmilelabs.chefai.core.data.local.room.dao.MIGRATION_19_20
 import com.tenmilelabs.chefai.core.data.local.room.dao.MIGRATION_1_2
 import com.tenmilelabs.chefai.core.data.local.room.dao.MIGRATION_2_3
 import com.tenmilelabs.chefai.core.data.local.room.dao.MIGRATION_3_4
@@ -780,15 +781,43 @@ class ChefAIDatabaseMigrationTest {
     }
 
     @Test
-    fun migrateAll1To19_succeeds() {
+    fun migrate19To20_stampsEverySlotWithItsPlansUpdatedAt() {
+        val planId = UUID.randomUUID()
+        val dayId = UUID.randomUUID()
+        helper.createDatabase(TEST_DB, 19).use { db ->
+            // Foreign keys are off in the helper's database, so no users row is needed.
+            db.execSQL(
+                """
+                INSERT INTO meal_plans (uuid, userId, name, status, preferencesJson, createdAt, updatedAt, deletedAt, syncState)
+                VALUES (?, ?, 'Week', 'READY', '{}', 1, 4242, NULL, 'SYNCED')
+                """.trimIndent(),
+                arrayOf(planId.toBlob(), UUID.randomUUID().toBlob())
+            )
+            db.execSQL(
+                "INSERT INTO meal_plan_days (uuid, mealPlanId, dayIndex, dinnerRecipeId, lunchRecipeId) VALUES (?, ?, 0, NULL, NULL)",
+                arrayOf(dayId.toBlob(), planId.toBlob())
+            )
+        }
+
+        val db = helper.runMigrationsAndValidate(TEST_DB, 20, true, MIGRATION_19_20)
+
+        db.query("SELECT dinnerUpdatedAt, lunchUpdatedAt FROM meal_plan_days").use { cursor ->
+            assertTrue(cursor.moveToFirst())
+            assertEquals(4242L, cursor.getLong(0))
+            assertEquals(4242L, cursor.getLong(1))
+        }
+    }
+
+    @Test
+    fun migrateAll1To20_succeeds() {
         helper.createDatabase(TEST_DB, 1).close()
 
         helper.runMigrationsAndValidate(
-            TEST_DB, 19, true,
+            TEST_DB, 20, true,
             MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7,
             MIGRATION_7_8, MIGRATION_8_9, MIGRATION_9_10, MIGRATION_10_11, MIGRATION_11_12,
             MIGRATION_12_13, MIGRATION_13_14, MIGRATION_14_15,
-            MIGRATION_15_16, MIGRATION_16_17, MIGRATION_17_18, MIGRATION_18_19,
+            MIGRATION_15_16, MIGRATION_16_17, MIGRATION_17_18, MIGRATION_18_19, MIGRATION_19_20,
         )
     }
 }

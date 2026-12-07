@@ -2356,6 +2356,54 @@ class SyncOrchestratorTest {
     }
 
     @Test
+    fun `a newer pull over a pending plan keeps the slots edited here after it and stays pending (QA F3)`() = runTest(testDispatcher) {
+        // Given a local plan whose lunch was cleared here at 3000 and not yet accepted by the server
+        val paella = UuidV7Generator.newId()
+        val soup = UuidV7Generator.newId()
+        listOf(paella, soup).forEach { recipeDao.upsertRecipe(createDirtyRecipe(uuid = it, syncState = SyncState.SYNCED)) }
+        val local = pendingMealPlan(updatedAt = 3000L)
+        val dayId = UuidV7Generator.newId()
+        mealPlanDao.upsertMealPlan(local)
+        mealPlanDao.upsertDays(
+            listOf(
+                MealPlanDayEntity(dayId, local.uuid, 0, dinnerRecipeId = paella, lunchRecipeId = null, dinnerUpdatedAt = 1000L, lunchUpdatedAt = 3000L)
+            )
+        )
+        syncNetworkDataSource.pushResponses.addLast(errorPush())
+        // And the server's copy, newer at plan level, where another member swapped dinner at 4000
+        val server = createSyncMealPlanDto(uuid = local.uuid, updatedAt = 4000L).copy(
+            days = listOf(createSyncMealPlanDayDto(uuid = dayId, dinnerRecipeId = soup, lunchRecipeId = paella).copy(dinnerUpdatedAt = 4000L, lunchUpdatedAt = 1000L)),
+        )
+        syncNetworkDataSource.pullResponses.addLast(
+            SyncPullResponse(recipes = emptyList(), serverTimestamp = 5000L, hasMore = false, mealPlans = listOf(server))
+        )
+
+        // When it syncs
+        syncOrchestrator.sync()
+
+        // Then both edits are there, and the local one is still waiting to be pushed
+        val day = mealPlanDao.getDaysForMealPlan(local.uuid).single()
+        assertThat(day.lunchRecipeId).isNull()
+        assertThat(day.lunchUpdatedAt).isEqualTo(3000L)
+        assertThat(day.dinnerRecipeId).isEqualTo(soup)
+        assertThat(day.dinnerUpdatedAt).isEqualTo(4000L)
+        assertThat(mealPlanDao.getMealPlanById(local.uuid)?.syncState).isEqualTo(SyncState.PENDING)
+    }
+
+    @Test
+    fun `pushed days carry their slot stamps`() = runTest(testDispatcher) {
+        val local = pendingMealPlan(updatedAt = 3000L)
+        mealPlanDao.upsertMealPlan(local)
+        mealPlanDao.upsertDays(listOf(MealPlanDayEntity(UuidV7Generator.newId(), local.uuid, 0, null, null, dinnerUpdatedAt = 1000L, lunchUpdatedAt = 3000L)))
+
+        syncOrchestrator.sync()
+
+        val pushedDay = syncNetworkDataSource.capturedPushRequests.flatMap { it.mealPlans }.single().days.single()
+        assertThat(pushedDay.dinnerUpdatedAt).isEqualTo(1000L)
+        assertThat(pushedDay.lunchUpdatedAt).isEqualTo(3000L)
+    }
+
+    @Test
     fun `a saved plan conflict applies the server's winning copy`() = runTest(testDispatcher) {
         val local = savedPlan(title = "Local edit", updatedAt = 3000L, heroImagePath = "/data/photo")
         savedPlanDao.upsert(local)
