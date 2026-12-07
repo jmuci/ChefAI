@@ -60,7 +60,11 @@ class DefaultRecipeImporter @Inject constructor(
 ) : RecipeImporter {
 
     override suspend fun import(url: String): RecipeImportResult = withContext(ioDispatcher) {
-        val normalizedUrl = normalizeAndValidateUrl(url, hostResolver) ?: return@withContext RecipeImportResult.InvalidUrl
+        val normalizedUrl = normalizeAndValidateUrl(url, hostResolver) ?: return@withContext if (isUnresolvableHost(url, hostResolver)) {
+            RecipeImportResult.NetworkError("Host did not resolve")
+        } else {
+            RecipeImportResult.InvalidUrl
+        }
 
         val fetched = fetchHtml(normalizedUrl)
         val httpResult = when (fetched) {

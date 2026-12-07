@@ -36,6 +36,29 @@ internal fun normalizeAndValidateUrl(input: String, hostResolver: HostResolver):
 }
 
 /**
+ * Whether [input], which [normalizeAndValidateUrl] rejected, is a well-formed `http`/`https` URL
+ * whose host simply resolves to nothing: the device is offline, or the site doesn't exist. Those
+ * read as a connection problem, not a bad link (QA F9). A host that resolves to a blocked address
+ * is still unsafe, and so still invalid.
+ */
+internal fun isUnresolvableHost(input: String, hostResolver: HostResolver): Boolean {
+    val trimmed = input.trim()
+    if (trimmed.isEmpty()) return false
+    val withScheme = if (SCHEME_PREFIX.containsMatchIn(trimmed)) trimmed else "https://$trimmed"
+    val uri = try {
+        URI(withScheme)
+    } catch (e: URISyntaxException) {
+        return false
+    }
+    val scheme = uri.scheme?.lowercase()
+    if (scheme != "http" && scheme != "https") return false
+    val host = uri.host ?: return false
+    // A bare word ("pancakes") gets https:// prepended and never resolves; that's not a link at all.
+    if (host.lowercase() == "localhost" || '.' !in host) return false
+    return hostResolver.resolve(host).isEmpty()
+}
+
+/**
  * A cheap, no-network pre-filter for call sites that can't run [normalizeAndValidateUrl] — namely
  * [com.tenmilelabs.chefai.core.util.extractSharedRecipeUrl], invoked synchronously from
  * `MainActivity.onCreate`/`onNewIntent` on the main thread, where a real DNS lookup risks a
