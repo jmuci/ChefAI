@@ -53,7 +53,7 @@ class RecipeEditorViewModel @Inject constructor(
     private val cachePickedImage: CachePickedImage,
     private val userPreferencesRepository: UserPreferencesRepository,
     @param:IoDispatcher private val ioDispatcher: CoroutineDispatcher,
-    savedStateHandle: SavedStateHandle,
+    private val savedStateHandle: SavedStateHandle,
 ) : ViewModel() {
 
     private val recipeIdArg: String? = savedStateHandle[AppDestinationArgs.RECIPE_ID_ARG]
@@ -68,6 +68,14 @@ class RecipeEditorViewModel @Inject constructor(
     val mode: EditorMode = recipeIdArg?.toUuidOrNull()
         ?.let { EditorMode.Edit(it) }
         ?: EditorMode.Create
+
+    /**
+     * A plain "Create recipe": no seeded draft and no id kept from before a process death. Only
+     * this editor may resume another, earlier new-recipe draft (QA N5).
+     */
+    private val isFreshCreate: Boolean = mode is EditorMode.Create &&
+        draftIdArg?.toUuidOrNull() == null &&
+        savedStateHandle.get<String>(KEY_NEW_RECIPE_ID) == null
 
     private val _state = MutableStateFlow(
         RecipeEditorState(
@@ -191,10 +199,16 @@ class RecipeEditorViewModel @Inject constructor(
         viewModelScope.launch {
             val existingDraft = withContext(ioDispatcher) {
                 recipeDraftDao.getDraft(recipeId)
+                    // The editor that wrote an unsaved new recipe can be gone with its saved state
+                    // (force-stop, swipe from Recents), leaving a draft nothing else can open.
+                    ?: if (isFreshCreate) recipeDraftDao.getLatestNewRecipeDraft() else null
             }
-            if (existingDraft != null) {
+            // Don't swap a draft in under text the user already started typing.
+            if (existingDraft != null && (existingDraft.recipeId == recipeId || !_state.value.isDirty)) {
+                if (existingDraft.recipeId != recipeId) adoptDraftId(existingDraft.recipeId)
                 val draft = existingDraft.toRecipeDraft()
                 populateFromDraft(draft)
+                _state.update { RecipeEditorReducer.recomputeDirty(it) }
                 if (draft.languageNeedsConfirmation) openLanguagePrompt(saveOnConfirm = false)
             } else {
                 // A recipe the user is writing themselves: assume their fallback language rather
@@ -206,6 +220,12 @@ class RecipeEditorViewModel @Inject constructor(
                 }
             }
         }
+    }
+
+    /** Continues an earlier draft under its own id, kept for a process-death restore like a fresh one. */
+    private fun adoptDraftId(draftId: UUID) {
+        _state.update { it.copy(recipeId = draftId) }
+        savedStateHandle[KEY_NEW_RECIPE_ID] = draftId.toString()
     }
 
     /**

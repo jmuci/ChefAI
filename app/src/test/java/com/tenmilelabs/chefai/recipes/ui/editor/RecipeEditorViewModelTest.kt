@@ -65,8 +65,9 @@ class RecipeEditorViewModelTest {
     private fun createViewModel(
         recipeId: String? = null,
         draftId: String? = null,
+        savedStateHandle: SavedStateHandle = SavedStateHandle(),
     ): RecipeEditorViewModel {
-        val savedStateHandle = SavedStateHandle().apply {
+        savedStateHandle.apply {
             if (recipeId != null) set(AppDestinationArgs.RECIPE_ID_ARG, recipeId)
             if (draftId != null) set(AppDestinationArgs.DRAFT_ID_ARG, draftId)
         }
@@ -599,6 +600,91 @@ class RecipeEditorViewModelTest {
         val vm = createViewModel()
         vm.dispatch(EditorAction.TitleChanged("Hello"))
         assertEquals("Hello", vm.state.value.recipeFields.title)
+        vm.viewModelScope.cancel()
+    }
+
+    // --- Orphaned new-recipe drafts (QA N5) ---
+
+    private suspend fun storeDraft(isNewRecipe: Boolean, title: String, updatedAt: Long): java.util.UUID {
+        val id = UuidV7Generator.newId()
+        recipeDraftDao.saveDraft(
+            RecipeDraft(recipeId = id, isNewRecipe = isNewRecipe, title = title, updatedAt = updatedAt)
+                .toRecipeDraftEntity()
+        )
+        return id
+    }
+
+    @Test
+    fun `create recipe resumes the latest new-recipe draft and adopts its id`() = runTest {
+        // Given two orphaned new-recipe drafts and a newer draft of an existing recipe
+        storeDraft(isNewRecipe = true, title = "Older", updatedAt = 1L)
+        val latestId = storeDraft(isNewRecipe = true, title = "Latest", updatedAt = 2L)
+        storeDraft(isNewRecipe = false, title = "Edit of a saved recipe", updatedAt = 3L)
+
+        // When the user taps Create recipe
+        val vm = createViewModel()
+
+        // Then the editor continues the latest new-recipe draft under its id
+        assertEquals("Latest", vm.state.value.recipeFields.title)
+        assertEquals(latestId, vm.state.value.recipeId)
+        assertTrue(vm.state.value.isDirty)
+        vm.viewModelScope.cancel()
+    }
+
+    @Test
+    fun `discarding a resumed draft deletes it`() = runTest {
+        // Given an orphaned draft resumed by Create recipe
+        val draftId = storeDraft(isNewRecipe = true, title = "Orphan", updatedAt = 1L)
+        val vm = createViewModel()
+
+        // When the user closes the editor and picks Discard
+        vm.dispatch(EditorAction.DiscardDraft)
+
+        // Then the draft row is gone, so the next Create recipe starts empty
+        assertNull(recipeDraftDao.getDraft(draftId))
+        assertEquals(0, recipeDraftDao.count())
+        vm.viewModelScope.cancel()
+    }
+
+    @Test
+    fun `a seeded import draft never picks up another draft`() = runTest {
+        // Given an orphaned new-recipe draft
+        storeDraft(isNewRecipe = true, title = "Orphan", updatedAt = 1L)
+        val importId = UuidV7Generator.newId()
+
+        // When the editor opens for an import whose draft row isn't there
+        val vm = createViewModel(draftId = importId.toString())
+
+        // Then it keeps the import's id and doesn't show the orphan
+        assertEquals(importId, vm.state.value.recipeId)
+        assertEquals("", vm.state.value.recipeFields.title)
+        vm.viewModelScope.cancel()
+    }
+
+    @Test
+    fun `a process-death restore keeps the adopted draft id`() = runTest {
+        // Given Create recipe resumed an orphaned draft
+        val draftId = storeDraft(isNewRecipe = true, title = "Orphan", updatedAt = 1L)
+        val handle = SavedStateHandle()
+        createViewModel(savedStateHandle = handle).viewModelScope.cancel()
+        // ...and a newer orphan appears before the process dies
+        storeDraft(isNewRecipe = true, title = "Newer", updatedAt = 5L)
+
+        // When the editor is recreated from the same saved state
+        val restored = createViewModel(savedStateHandle = handle)
+
+        // Then it continues the same draft, not the newest one
+        assertEquals(draftId, restored.state.value.recipeId)
+        assertEquals("Orphan", restored.state.value.recipeFields.title)
+        restored.viewModelScope.cancel()
+    }
+
+    @Test
+    fun `create recipe with no drafts starts empty and clean`() = runTest {
+        val vm = createViewModel()
+
+        assertEquals("", vm.state.value.recipeFields.title)
+        assertFalse(vm.state.value.isDirty)
         vm.viewModelScope.cancel()
     }
 

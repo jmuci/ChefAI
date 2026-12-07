@@ -69,6 +69,23 @@ class RecipeDraftDaoTest {
     }
 
     @Test
+    fun getLatestNewRecipeDraft_returnsTheNewestNewRecipeDraftOnly() = runTest {
+        val dao = database.recipeDraftDao()
+        dao.saveDraft(draft(title = "Older").copy(updatedAt = 1L))
+        dao.saveDraft(draft(title = "Latest").copy(updatedAt = 2L))
+        dao.saveDraft(draft(title = "Edit of a saved recipe").copy(isNewRecipe = false, updatedAt = 3L))
+
+        assertEquals("Latest", dao.getLatestNewRecipeDraft()?.title)
+    }
+
+    @Test
+    fun getLatestNewRecipeDraft_withNoNewRecipeDraft_returnsNull() = runTest {
+        database.recipeDraftDao().saveDraft(draft().copy(isNewRecipe = false))
+
+        assertNull(database.recipeDraftDao().getLatestNewRecipeDraft())
+    }
+
+    @Test
     fun saveDraft_thenGetDraft_returnsTheSameDraft() = runTest {
         val entity = draft()
 

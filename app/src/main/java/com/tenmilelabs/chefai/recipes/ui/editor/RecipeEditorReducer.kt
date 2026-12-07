@@ -314,6 +314,13 @@ object RecipeEditorReducer {
      */
     fun recomputeValidity(state: RecipeEditorState): RecipeEditorState = state.revalidate()
 
+    /**
+     * Recomputes [RecipeEditorState.isDirty] after state was populated outside the reducer: a
+     * restored new-recipe draft is unsaved work, so closing the editor must offer to discard it
+     * rather than leave the draft row behind (QA N5).
+     */
+    fun recomputeDirty(state: RecipeEditorState): RecipeEditorState = state.markDirty()
+
     private fun RecipeEditorState.revalidate(): RecipeEditorState {
         val isValid = recipeFields.title.isNotBlank() &&
             recipeFields.description.isNotBlank() &&
