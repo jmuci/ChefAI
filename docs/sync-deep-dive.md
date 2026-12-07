@@ -367,9 +367,14 @@ regardless of arrival order"). This is accepted, documented behaviour — see AD
 not a bug: no merge UI exists, and `SyncState.CONFLICT` stays unused, same as everywhere else in
 this codebase.
 
-Two members editing the *same day's recipe assignment* in a shared plan resolves through the
-identical mechanism — `MealPlanEntity.updatedAt` last-writer-wins — already exercised end-to-end in
-Scenario B above. Sharing only changes who can trigger it, never the resolution rule.
+Meal-plan days merge **slot by slot** (ADR-014, December 2026 amendment). Each day carries
+`lunchUpdatedAt` / `dinnerUpdatedAt`, stamped when that slot's recipe changes. On push the server
+keeps, per slot, whichever side's stamp is newer, so Bob clearing Saturday lunch and Alice clearing
+Saturday dinner both survive whichever push lands first (QA 2026-12-05 F3). A push that loses at plan
+level is still accepted when it lands at least one newer slot. Plan fields, deletion and the set of
+days stay last-writer-wins on `MealPlanEntity.updatedAt`, and so does the *same* slot edited by two
+members (newest stamp wins). A pull over a still-`PENDING` plan keeps the slots edited locally after
+the pulled stamp. The server also refuses any push that edits a plan it holds as deleted.
 
 ---
 

@@ -78,9 +78,10 @@ class DefaultMealPlanRepository @Inject constructor(
         // A plan made while in a household is shared with it. The server accepts householdId only
         // on insert and rejects one that isn't the caller's own, so it has to be set here, now.
         val householdId = mealPlan.householdId ?: householdDao.getCachedHouseholdId()
-        mealPlanDao.upsertMealPlan(mealPlan.copy(householdId = householdId).toEntity())
+        val entity = mealPlan.copy(householdId = householdId).toEntity()
+        mealPlanDao.upsertMealPlan(entity)
         if (mealPlan.days.isNotEmpty()) {
-            mealPlanDao.upsertDays(mealPlan.days.map { it.toEntity(mealPlan.uuid) })
+            mealPlanDao.upsertDays(mealPlan.days.map { it.toEntity(mealPlan.uuid).stampedAgainst(null, entity.updatedAt) })
         }
         syncScheduler.requestMutationSync()
     }
@@ -152,15 +153,16 @@ class DefaultMealPlanRepository @Inject constructor(
 
         transactionRunner {
             val previousByDayIndex = mealPlanDao.getDaysForMealPlan(planId).associateBy { it.dayIndex }
+            val updatedAt = nextUpdatedAt(existing.updatedAt, System.currentTimeMillis())
             mealPlanDao.deleteDaysForMealPlan(planId)
             mealPlanDao.upsertDays(
-                days.map { it.toEntity(planId).carryForwardCookedMarks(previousByDayIndex) }
+                days.map { it.toEntity(planId).carryForwardCookedMarks(previousByDayIndex).stampedAgainst(null, updatedAt) }
             )
             mealPlanDao.upsertMealPlan(
                 existing.copy(
                     status = MealPlanStatus.READY.name,
                     syncState = SyncState.PENDING,
-                    updatedAt = nextUpdatedAt(existing.updatedAt, System.currentTimeMillis()),
+                    updatedAt = updatedAt,
                 )
             )
         }
@@ -235,7 +237,9 @@ class DefaultMealPlanRepository @Inject constructor(
     ): Boolean {
         val existing = mealPlanDao.getLiveMealPlanById(planId) ?: return false
         transactionRunner {
-            val day = mealPlanDao.getDaysForMealPlan(planId).firstOrNull { it.dayIndex == dayIndex }
+            val updatedAt = nextUpdatedAt(existing.updatedAt, System.currentTimeMillis())
+            val stored = mealPlanDao.getDaysForMealPlan(planId).firstOrNull { it.dayIndex == dayIndex }
+            val day = stored
                 ?: MealPlanDayEntity(
                     uuid = UUID.randomUUID(),
                     mealPlanId = planId,
@@ -247,10 +251,8 @@ class DefaultMealPlanRepository @Inject constructor(
                 MealSlot.LUNCH -> day.copy(lunchRecipeId = recipeId, lunchCookedAt = null)
                 MealSlot.DINNER -> day.copy(dinnerRecipeId = recipeId, dinnerCookedAt = null)
             }
-            mealPlanDao.upsertDays(listOf(updated))
-            mealPlanDao.upsertMealPlan(
-                existing.copy(syncState = SyncState.PENDING, updatedAt = nextUpdatedAt(existing.updatedAt, System.currentTimeMillis()))
-            )
+            mealPlanDao.upsertDays(listOf(updated.stampedAgainst(stored, updatedAt)))
+            mealPlanDao.upsertMealPlan(existing.copy(syncState = SyncState.PENDING, updatedAt = updatedAt))
         }
         syncScheduler.requestMutationSync()
         return true
@@ -294,10 +296,10 @@ class DefaultMealPlanRepository @Inject constructor(
                 }
             }
 
-            mealPlanDao.upsertDays(changed.values.toList())
-            mealPlanDao.upsertMealPlan(
-                existing.copy(syncState = SyncState.PENDING, updatedAt = nextUpdatedAt(existing.updatedAt, System.currentTimeMillis()))
-            )
+            val updatedAt = nextUpdatedAt(existing.updatedAt, System.currentTimeMillis())
+            val storedById = days.associateBy { it.uuid }
+            mealPlanDao.upsertDays(changed.values.map { it.stampedAgainst(storedById[it.uuid], updatedAt) })
+            mealPlanDao.upsertMealPlan(existing.copy(syncState = SyncState.PENDING, updatedAt = updatedAt))
         }
         syncScheduler.requestMutationSync()
         return true
@@ -324,6 +326,7 @@ class DefaultMealPlanRepository @Inject constructor(
             val preferences = existing.toDomain(emptyList()).preferences
             val lastIndex = mealPlanDao.getDaysForMealPlan(planId).maxOfOrNull { it.dayIndex } ?: -1
             val newIndex = maxOf(lastIndex + 1, preferences.planLengthDays)
+            val updatedAt = nextUpdatedAt(existing.updatedAt, System.currentTimeMillis())
             val day = MealPlanDayEntity(
                 uuid = UUID.randomUUID(),
                 mealPlanId = planId,
@@ -331,12 +334,12 @@ class DefaultMealPlanRepository @Inject constructor(
                 dinnerRecipeId = recipeId.takeIf { slot == MealSlot.DINNER },
                 lunchRecipeId = recipeId.takeIf { slot == MealSlot.LUNCH },
             )
-            mealPlanDao.upsertDays(listOf(day))
+            mealPlanDao.upsertDays(listOf(day.stampedAgainst(null, updatedAt)))
             mealPlanDao.upsertMealPlan(
                 existing.copy(
                     preferencesJson = preferences.copy(planLengthDays = newIndex + 1).toJson(),
                     syncState = SyncState.PENDING,
-                    updatedAt = nextUpdatedAt(existing.updatedAt, System.currentTimeMillis()),
+                    updatedAt = updatedAt,
                 )
             )
         }
@@ -351,15 +354,16 @@ class DefaultMealPlanRepository @Inject constructor(
             val days = mealPlanDao.getDaysForMealPlan(planId)
             val changed = MealPlanReorder.move(days.map { it.toDomain() }, from, to)
             if (changed != null) {
+                val updatedAt = nextUpdatedAt(existing.updatedAt, System.currentTimeMillis())
                 val byId = days.associateBy { it.uuid }
                 mealPlanDao.upsertDays(
                     changed.mapNotNull { day ->
-                        byId[day.uuid]?.copy(lunchRecipeId = day.lunchRecipeId, dinnerRecipeId = day.dinnerRecipeId)
+                        val stored = byId[day.uuid] ?: return@mapNotNull null
+                        stored.copy(lunchRecipeId = day.lunchRecipeId, dinnerRecipeId = day.dinnerRecipeId)
+                            .stampedAgainst(stored, updatedAt)
                     }
                 )
-                mealPlanDao.upsertMealPlan(
-                    existing.copy(syncState = SyncState.PENDING, updatedAt = nextUpdatedAt(existing.updatedAt, System.currentTimeMillis()))
-                )
+                mealPlanDao.upsertMealPlan(existing.copy(syncState = SyncState.PENDING, updatedAt = updatedAt))
                 moved = true
             }
         }
@@ -375,10 +379,9 @@ class DefaultMealPlanRepository @Inject constructor(
             if (day == null || recipeId == null) {
                 null
             } else {
-                mealPlanDao.upsertDays(listOf(day.withSlot(slot, recipeId = null, cookedAt = null)))
-                mealPlanDao.upsertMealPlan(
-                    existing.copy(syncState = SyncState.PENDING, updatedAt = nextUpdatedAt(existing.updatedAt, System.currentTimeMillis()))
-                )
+                val updatedAt = nextUpdatedAt(existing.updatedAt, System.currentTimeMillis())
+                mealPlanDao.upsertDays(listOf(day.withSlot(slot, recipeId = null, cookedAt = null).stampedAgainst(day, updatedAt)))
+                mealPlanDao.upsertMealPlan(existing.copy(syncState = SyncState.PENDING, updatedAt = updatedAt))
                 RemovedMeal(planId, dayId, slot, recipeId, day.cookedAtIn(slot))
             }
         }
@@ -393,16 +396,25 @@ class DefaultMealPlanRepository @Inject constructor(
             if (day == null || day.recipeIn(meal.slot) != null) {
                 false
             } else {
-                mealPlanDao.upsertDays(listOf(day.withSlot(meal.slot, meal.recipeId, meal.cookedAt)))
-                mealPlanDao.upsertMealPlan(
-                    existing.copy(syncState = SyncState.PENDING, updatedAt = nextUpdatedAt(existing.updatedAt, System.currentTimeMillis()))
-                )
+                val updatedAt = nextUpdatedAt(existing.updatedAt, System.currentTimeMillis())
+                mealPlanDao.upsertDays(listOf(day.withSlot(meal.slot, meal.recipeId, meal.cookedAt).stampedAgainst(day, updatedAt)))
+                mealPlanDao.upsertMealPlan(existing.copy(syncState = SyncState.PENDING, updatedAt = updatedAt))
                 true
             }
         }
         if (restored) syncScheduler.requestMutationSync()
         return restored
     }
+
+    /**
+     * Stamps each slot whose recipe differs from [before] (every slot, for a new day) with [at], so
+     * the server's per-slot merge knows this device edited it (ADR-014, December 2026 amendment).
+     * Untouched slots keep the stamp they were pulled with.
+     */
+    private fun MealPlanDayEntity.stampedAgainst(before: MealPlanDayEntity?, at: Long): MealPlanDayEntity = copy(
+        lunchUpdatedAt = if (before == null || before.lunchRecipeId != lunchRecipeId) at else lunchUpdatedAt,
+        dinnerUpdatedAt = if (before == null || before.dinnerRecipeId != dinnerRecipeId) at else dinnerUpdatedAt,
+    )
 
     private fun MealPlanDayEntity.withSlot(slot: MealSlot, recipeId: UUID?, cookedAt: Long?): MealPlanDayEntity =
         when (slot) {

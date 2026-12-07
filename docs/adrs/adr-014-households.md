@@ -278,3 +278,46 @@ a household**, not the opt-in per plan Decision 1 describes; plans made before j
 and there is still no UI to share them. (2) The plan list queries filtered `userId = :userId`, hiding
 plans pulled from other members. `MealPlanDao.observeMealPlansForUser` / `observeDaysForUser` now also
 match `householdId` of the cached household, and the repository re-queries when that cache changes.
+
+---
+
+## Amendment: meal-plan slots merge per slot, not per plan (December 2026)
+
+**Supersedes** Decision 7's "two members edit the same day's recipe assignment" paragraph.
+
+**Problem (QA 2026-12-05, F3).** Every push sends the whole plan, and the server either rejected it
+(`existing.updatedAt > incoming.updatedAt`) or replaced every day row with the pushed copy. Two
+members editing *different* slots of the same plan at about the same time therefore lost one edit
+with no notice: Bob removes Saturday lunch, Alice removes Saturday dinner, and whichever whole-plan
+copy wins brings the other slot back. With three or more members editing one plan this is a common
+case, not a corner case.
+
+**Decision.** Each day carries a last-edit time per slot, and the server merges slot by slot.
+
+- `SyncMealPlanDayDto` gains two optional fields, `lunchUpdatedAt` and `dinnerUpdatedAt` (epoch
+  millis, client clock, like every other `updatedAt`). Both directions: push and pull.
+- A client stamps a slot whenever it changes the recipe in it (assign, swap, remove, undo, move,
+  generate). Slots it did not touch keep the stamp it last pulled. Clients always send both stamps.
+- The server, for each pushed day whose id it already stores, keeps the stored slot when its stamp
+  is newer than the pushed one, and takes the pushed slot otherwise. A missing stamp (an older
+  client, or a row written before this change) counts as the plan's `updatedAt` on that side, which
+  is exactly the old whole-plan rule, so old and new clients interoperate.
+- Plan-level fields (name, status, preferences, start date, deletion) and the *set* of days (days
+  added, removed or regenerated with new ids) still follow the plan's `updatedAt`. A push that loses
+  at plan level still has its newer slots merged into the days the server keeps; it is reported as
+  accepted when at least one slot was taken, and as a conflict (as before) when nothing was.
+- The stored plan `updatedAt` becomes the newer of the two, and `server_updated_at` is bumped, so
+  every member's next pull receives the merged plan.
+- A client applying a pull onto a local plan that is still `PENDING` does the same per-slot merge,
+  so an edit made while a sync was in flight is not lost before it is pushed.
+- The server ignores a push that edits a plan it already holds as deleted (a stale client must not
+  resurrect or edit a tombstone). Deletion itself still follows the plan's `updatedAt`.
+
+**Still last-writer-wins:** two members changing the *same* slot (newest stamp wins, no notice), and
+structure changes (regenerating the plan, adding or removing days) racing with slot edits.
+Cooked marks stay local-only and are unaffected.
+
+**Schema.** Room: `meal_plan_days.lunchUpdatedAt` / `dinnerUpdatedAt`, `INTEGER NOT NULL`, backfilled
+from the parent plan's `updatedAt`. Postgres: `meal_plan_days.lunch_updated_at` /
+`dinner_updated_at`, `BIGINT NULL` (added by `createMissingTablesAndColumns`; null means "the plan's
+`updatedAt`").

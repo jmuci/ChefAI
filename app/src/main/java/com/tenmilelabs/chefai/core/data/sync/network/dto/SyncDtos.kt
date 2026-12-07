@@ -263,7 +263,15 @@ data class SyncMealPlanDayDto(
     val uuid: String,
     val dayIndex: Int,
     val dinnerRecipeId: String?,
-    val lunchRecipeId: String?
+    val lunchRecipeId: String?,
+    /**
+     * When the dinner slot last changed (epoch millis). The server merges days slot by slot on it
+     * (ADR-014, December 2026 amendment). Always sent; null on pull means a row from before stamps
+     * existed, which counts as the plan's `updatedAt`.
+     */
+    val dinnerUpdatedAt: Long? = null,
+    /** As [dinnerUpdatedAt], for the lunch slot. */
+    val lunchUpdatedAt: Long? = null,
 )
 
 @Serializable
