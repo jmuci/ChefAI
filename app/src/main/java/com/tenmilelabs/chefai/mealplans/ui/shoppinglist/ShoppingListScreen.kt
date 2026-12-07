@@ -53,6 +53,7 @@ import com.tenmilelabs.chefai.core.ui.theme.chefColors
 import com.tenmilelabs.chefai.core.util.EmptyContent
 import com.tenmilelabs.chefai.core.util.LoadingContent
 import com.tenmilelabs.chefai.mealplans.domain.shoppinglist.GrocerySection
+import com.tenmilelabs.chefai.mealplans.domain.shoppinglist.CheckedBy
 import com.tenmilelabs.chefai.mealplans.domain.shoppinglist.ShoppingList
 import com.tenmilelabs.chefai.mealplans.domain.shoppinglist.ShoppingListItem
 import com.tenmilelabs.chefai.mealplans.domain.shoppinglist.ShoppingListSection
@@ -190,7 +191,7 @@ internal fun ShoppingListContent(
                         quantityLabel = item.quantityLabel,
                         isApproximate = item.isApproximate,
                         isChecked = item.isChecked,
-                        checkedByName = item.checkedByName,
+                        checkedBy = item.checkedBy,
                         actionsVisible = revealedKey == item.key,
                         isCustom = item.isCustom,
                         addedByName = item.addedByName,
@@ -348,7 +349,7 @@ private fun previewList(): ShoppingList = ShoppingList(
         ShoppingListSection(
             section = GrocerySection.PRODUCE,
             items = listOf(
-                ShoppingListItem("broccoli", "Broccoli", "2 heads", GrocerySection.PRODUCE, isChecked = true, checkedByName = "Ana"),
+                ShoppingListItem("broccoli", "Broccoli", "2 heads", GrocerySection.PRODUCE, isChecked = true, checkedBy = CheckedBy.Member("Ana")),
                 ShoppingListItem("garlic", "Garlic", "1 bulb", GrocerySection.PRODUCE, isChecked = false),
                 ShoppingListItem(
                     "custom-1", "Lemons", null, GrocerySection.PRODUCE, isChecked = false,

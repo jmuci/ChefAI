@@ -22,6 +22,7 @@ import com.tenmilelabs.chefai.mealplans.domain.model.MealPlanStatus
 import com.tenmilelabs.chefai.mealplans.domain.model.MealType
 import com.tenmilelabs.chefai.mealplans.domain.model.RecipeSource
 import com.tenmilelabs.chefai.mealplans.domain.model.VarietyPreference
+import com.tenmilelabs.chefai.mealplans.domain.shoppinglist.CheckedBy
 import com.tenmilelabs.chefai.mealplans.domain.shoppinglist.GrocerySection
 import com.tenmilelabs.chefai.mealplans.domain.shoppinglist.PlannedIngredient
 import kotlinx.coroutines.CoroutineScope
@@ -156,17 +157,17 @@ class ShoppingListViewModelTest {
         createViewModel().uiState.test {
             val initial = awaitItem().let { if (it is ShoppingListUiState.Loading) awaitItem() else it }
                 as ShoppingListUiState.Success
-            assertThat(initial.list.sections.single().items.single().checkedByName).isNull()
+            assertThat(initial.list.sections.single().items.single().checkedBy).isNull()
 
             shoppingListRepository.setChecked(planId, "onion", checked = true)
             val checked = awaitItem() as ShoppingListUiState.Success
-            assertThat(checked.list.sections.single().items.single().checkedByName)
+            assertThat(checked.list.sections.single().items.single().checkedBy)
                 .isNull() // not yet round-tripped through a pull
 
             shoppingListRepository.setCheckedBy(planId, "onion", checkerId)
 
             val updated = awaitItem() as ShoppingListUiState.Success
-            assertThat(updated.list.sections.single().items.single().checkedByName).isEqualTo("Alex")
+            assertThat(updated.list.sections.single().items.single().checkedBy).isEqualTo(CheckedBy.Member("Alex"))
             cancelAndIgnoreRemainingEvents()
         }
     }
@@ -195,12 +196,82 @@ class ShoppingListViewModelTest {
             shoppingListRepository.setChecked(planId, "onion", checked = true)
             shoppingListRepository.setCheckedBy(planId, "onion", newcomerId)
 
-            var name: String? = null
+            var name: CheckedBy? = null
             while (name == null) {
                 val state = awaitItem() as? ShoppingListUiState.Success ?: continue
-                name = state.list.sections.single().items.single().checkedByName
+                name = state.list.sections.single().items.single().checkedBy
             }
-            assertThat(name).isEqualTo("Wendy")
+            assertThat(name).isEqualTo(CheckedBy.Member("Wendy"))
+            assertThat(householdRepository.refreshCount).isEqualTo(1)
+            cancelAndIgnoreRemainingEvents()
+        }
+    }
+
+    @Test
+    fun `a ticker who has left the household shows as a former member`() = runTest {
+        // Given a household whose roster no longer has the person who ticked the onion
+        val ownerId = UUID.randomUUID()
+        val leaverId = UUID.randomUUID()
+        val householdId = UUID.randomUUID()
+        mealPlanRepository.emitPlans(planWith(days = listOf(fullDay()), householdId = householdId))
+        shoppingListRepository.setIngredientsForRecipe(
+            recipeId,
+            listOf(PlannedIngredient(recipeId, 2, "Onion", 1.0, "cup")),
+        )
+        householdRepository.seedHousehold(
+            Household(
+                uuid = householdId, name = "Kitchen", ownerId = ownerId,
+                members = listOf(HouseholdMember(ownerId, "Alex", "", HouseholdRole.OWNER)),
+            )
+        )
+
+        createViewModel().uiState.test {
+            awaitItem()
+            // When their tick arrives and a roster refresh still doesn't list them
+            shoppingListRepository.setChecked(planId, "onion", checked = true)
+            shoppingListRepository.setCheckedBy(planId, "onion", leaverId)
+
+            // Then the line is attributed to a former member
+            var checkedBy: CheckedBy? = null
+            while (checkedBy == null) {
+                val state = awaitItem() as? ShoppingListUiState.Success ?: continue
+                checkedBy = state.list.sections.single().items.single().checkedBy
+            }
+            assertThat(checkedBy).isEqualTo(CheckedBy.FormerMember)
+            assertThat(householdRepository.refreshCount).isEqualTo(1)
+            cancelAndIgnoreRemainingEvents()
+        }
+    }
+
+    @Test
+    fun `an unknown ticker is not called a former member when the roster refresh fails`() = runTest {
+        // Given an unknown ticker and no network
+        val ownerId = UUID.randomUUID()
+        val householdId = UUID.randomUUID()
+        mealPlanRepository.emitPlans(planWith(days = listOf(fullDay()), householdId = householdId))
+        shoppingListRepository.setIngredientsForRecipe(
+            recipeId,
+            listOf(PlannedIngredient(recipeId, 2, "Onion", 1.0, "cup")),
+        )
+        householdRepository.seedHousehold(
+            Household(
+                uuid = householdId, name = "Kitchen", ownerId = ownerId,
+                members = listOf(HouseholdMember(ownerId, "Alex", "", HouseholdRole.OWNER)),
+            )
+        )
+        householdRepository.refreshResult = Result.failure(RuntimeException("offline"))
+        val viewModel = createViewModel()
+
+        viewModel.uiState.test {
+            awaitItem()
+            // When their tick arrives
+            shoppingListRepository.setChecked(planId, "onion", checked = true)
+            shoppingListRepository.setCheckedBy(planId, "onion", UUID.randomUUID())
+
+            // Then the line has no attribution rather than a possibly wrong one
+            val item = (expectMostRecentItem() as ShoppingListUiState.Success).list.sections.single().items.single()
+            assertThat(item.isChecked).isTrue()
+            assertThat(item.checkedBy).isNull()
             assertThat(householdRepository.refreshCount).isEqualTo(1)
             cancelAndIgnoreRemainingEvents()
         }

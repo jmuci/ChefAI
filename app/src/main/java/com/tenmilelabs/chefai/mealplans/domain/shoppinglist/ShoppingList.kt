@@ -30,14 +30,23 @@ data class ShoppingListItem(
      * announce itself here at least as loudly as it does on the recipe screen.
      */
     val isApproximate: Boolean = false,
-    /** Display name of whoever checked this off, when [isChecked] and the checker is known. */
-    val checkedByName: String? = null,
+    /** Who checked this off, when [isChecked] and the checker can be attributed. */
+    val checkedBy: CheckedBy? = null,
     /** Set for a line a person typed in, rather than one derived from the plan's recipes. */
     val customItemId: UUID? = null,
     /** Display name of whoever typed a [customItemId] line in; null when unknown (anonymous session). */
     val addedByName: String? = null,
 ) {
     val isCustom: Boolean get() = customItemId != null
+}
+
+/** Attribution for a ticked line — the "Checked by …" text under it. */
+sealed interface CheckedBy {
+    /** A current household member. */
+    data class Member(val displayName: String) : CheckedBy
+
+    /** Someone no longer in the household's roster, even after re-reading it (QA F14). */
+    data object FormerMember : CheckedBy
 }
 
 /**
@@ -95,7 +104,7 @@ object ShoppingListBuilder {
      * @param measurementSystem the units to shop in. Converting before the amounts are grouped is
      *   what lets a cup of flour from one recipe and 125 g of it from another add up to one line
      *   instead of two joined by "+".
-     * @param checkedByNames item key -> display name of whoever checked it, already resolved by
+     * @param checkedBy item key -> whoever checked it, already resolved by
      *   the caller against the cached household's members — this pure builder has no household
      *   concept of its own, mirroring how `ownerDisplayName` is resolved outside `ShoppingListBuilder`
      *   for shared-plan badges elsewhere.
@@ -113,7 +122,7 @@ object ShoppingListBuilder {
         plannedServings: Int,
         checkedKeys: Set<String>,
         measurementSystem: MeasurementSystem = MeasurementSystem.DEFAULT,
-        checkedByNames: Map<String, String> = emptyMap(),
+        checkedBy: Map<String, CheckedBy> = emptyMap(),
         displayNameOverrides: Map<String, String> = emptyMap(),
         removedKeys: Set<String> = emptySet(),
         customItems: List<CustomShoppingItem> = emptyList(),
@@ -228,7 +237,7 @@ object ShoppingListBuilder {
                     isApproximate = totals.isApproximate || rows.any { it.isApproximate },
                     section = GrocerySectionClassifier.classify(displayName),
                     isChecked = isChecked,
-                    checkedByName = if (isChecked) checkedByNames[key] else null,
+                    checkedBy = if (isChecked) checkedBy[key] else null,
                 )
             }
 
