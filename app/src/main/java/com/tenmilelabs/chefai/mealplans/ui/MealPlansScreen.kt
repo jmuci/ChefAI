@@ -17,6 +17,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.SecondaryTabRow
+import androidx.compose.material3.SnackbarDuration
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.SnackbarResult
 import androidx.compose.material3.Tab
@@ -126,6 +127,9 @@ fun MealPlansScreen(
                             ?: resources.getString(R.string.meal_plan_meal_removed_unnamed),
                         actionLabel = resources.getString(R.string.meal_plan_undo),
                         withDismissAction = true,
+                        // With an action the default is Indefinite, which left Undo offered for a removal
+                        // made minutes earlier (QA N1).
+                        duration = SnackbarDuration.Long,
                     )
                     if (result == SnackbarResult.ActionPerformed) viewModel.onUndoRemoveMeal(event.removed)
                 }

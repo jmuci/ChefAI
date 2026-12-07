@@ -19,6 +19,7 @@ import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.SnackbarDuration
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.SnackbarResult
 import androidx.compose.material3.Text
@@ -90,6 +91,9 @@ fun ShoppingListScreen(
                         message = resources.getString(R.string.shopping_list_item_removed, event.displayName),
                         actionLabel = resources.getString(R.string.shopping_list_undo),
                         withDismissAction = true,
+                        // With an action the default is Indefinite, which left Undo offered for a removal
+                        // made minutes earlier (QA N1).
+                        duration = SnackbarDuration.Long,
                     )
                     if (result == SnackbarResult.ActionPerformed) viewModel.onUndoRemove(event.itemKey)
                 }
