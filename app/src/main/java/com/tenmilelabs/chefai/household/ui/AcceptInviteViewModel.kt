@@ -8,6 +8,7 @@ import com.tenmilelabs.chefai.auth.domain.SessionManager
 import com.tenmilelabs.chefai.auth.domain.model.UserSession
 import com.tenmilelabs.chefai.core.ui.navigation.AppDestinationArgs
 import com.tenmilelabs.chefai.household.data.network.HouseholdApiException
+import com.tenmilelabs.chefai.household.domain.model.Household
 import com.tenmilelabs.chefai.household.domain.model.HouseholdInvitePreview
 import com.tenmilelabs.chefai.household.domain.model.HouseholdJoinOutcome
 import com.tenmilelabs.chefai.household.domain.repository.HouseholdRepository
@@ -29,6 +30,13 @@ sealed interface AcceptInviteUiState {
     data class Preview(val preview: HouseholdInvitePreview, val token: String) : AcceptInviteUiState
     data object InvalidOrExpired : AcceptInviteUiState
     data object AlreadyInAHousehold : AcceptInviteUiState
+
+    /**
+     * The link is for the household the caller is already in (QA F13) — "You're already in
+     * <name>", not "leave your current household first". Like [AlreadyInAHousehold], reached
+     * from the preview alone, so the token is never consumed.
+     */
+    data class AlreadyInThisHousehold(val householdName: String) : AcceptInviteUiState
     data object Joined : AcceptInviteUiState
 
     /**
@@ -132,9 +140,25 @@ class AcceptInviteViewModel @Inject constructor(
             securePreferences.savePendingInviteToken(token)
             AcceptInviteUiState.RequiresSignIn
         }
-        householdRepository.observeMyHousehold().first() != null -> AcceptInviteUiState.AlreadyInAHousehold
-        else -> AcceptInviteUiState.Preview(preview, token)
+        else -> when (val household = householdRepository.observeMyHousehold().first()) {
+            null -> AcceptInviteUiState.Preview(preview, token)
+            else -> if (preview.isFor(household)) {
+                AcceptInviteUiState.AlreadyInThisHousehold(household.name)
+            } else {
+                AcceptInviteUiState.AlreadyInAHousehold
+            }
+        }
     }
+
+    /**
+     * The preview carries no household id (backend `InvitePreviewResponse`), so this matches on what
+     * it does carry: the household's name and an inviter who is in our roster. Two households
+     * sharing a name *and* a member display name is the only false positive, and it only changes
+     * the wording — neither branch joins or consumes the token.
+     */
+    private fun HouseholdInvitePreview.isFor(household: Household): Boolean =
+        householdName == household.name &&
+            household.members.any { it.displayName == inviterDisplayName }
 
     private fun Throwable.isInviteNotFound(): Boolean = (this as? HouseholdApiException)?.statusCode == 404
 

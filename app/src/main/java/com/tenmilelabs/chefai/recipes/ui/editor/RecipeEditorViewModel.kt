@@ -99,6 +99,12 @@ class RecipeEditorViewModel @Inject constructor(
 
     private var autoSaveJob: Job? = null
 
+    /**
+     * Set once the draft has been settled for good — saved as a recipe, discarded or deleted — so
+     * the `ON_STOP` that follows navigating away doesn't write a fresh draft back out.
+     */
+    private var draftClosed = false
+
     init {
         if (mode is EditorMode.Edit) {
             loadRecipe(mode.recipeId)
@@ -123,6 +129,7 @@ class RecipeEditorViewModel @Inject constructor(
             is EditorAction.LanguagePromptConfirmed -> if (promptBefore?.saveOnConfirm == true) save()
             is EditorAction.ConfirmDelete -> delete()
             is EditorAction.DiscardDraft -> discardDraft()
+            is EditorAction.ScreenStopped -> saveDraftIfNeeded()
             is EditorAction.ImageSelected -> storePickedImage(action.uri)
             is EditorAction.IngredientInputChanged -> updateIngredientSuggestions(action.input)
             is EditorAction.TagInputChanged -> updateTagSuggestions(action.input)
@@ -413,6 +420,7 @@ class RecipeEditorViewModel @Inject constructor(
                     // Clear draft on success
                     recipeDraftDao.deleteDraft(currentState.recipeId)
                 }
+                closeDraft()
 
                 _state.update { it.copy(isSaving = false) }
                 _effects.send(EditorEffect.RecipeSaved(recipe.uuid, isNew = mode is EditorMode.Create))
@@ -440,7 +448,7 @@ class RecipeEditorViewModel @Inject constructor(
      * ViewModel being cleared would write the draft back out.
      */
     private fun discardDraft() {
-        autoSaveJob?.cancel()
+        closeDraft()
         viewModelScope.launch {
             try {
                 withContext(ioDispatcher) {
@@ -465,6 +473,7 @@ class RecipeEditorViewModel @Inject constructor(
                     recipesRepository.softDeleteRecipe(editRecipeId)
                     recipeDraftDao.deleteDraft(editRecipeId)
                 }
+                closeDraft()
                 _state.update { it.copy(isDeleting = false) }
                 _effects.send(EditorEffect.RecipeDeleted)
             } catch (e: Exception) {
@@ -485,11 +494,23 @@ class RecipeEditorViewModel @Inject constructor(
         autoSaveJob = viewModelScope.launch {
             while (isActive) {
                 delay(AUTO_SAVE_INTERVAL_MS)
-                if (_state.value.isDirty && !_state.value.isSaving) {
-                    saveDraftToRoom()
-                }
+                if (shouldSaveDraft()) saveDraftToRoom()
             }
         }
+    }
+
+    /** `ON_STOP` save — the screen calls this via [EditorAction.ScreenStopped] (QA F10). */
+    private fun saveDraftIfNeeded() {
+        if (!shouldSaveDraft()) return
+        viewModelScope.launch { saveDraftToRoom() }
+    }
+
+    private fun shouldSaveDraft(): Boolean =
+        !draftClosed && _state.value.isDirty && !_state.value.isSaving
+
+    private fun closeDraft() {
+        draftClosed = true
+        autoSaveJob?.cancel()
     }
 
     private suspend fun saveDraftToRoom() {

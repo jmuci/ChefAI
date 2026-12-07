@@ -127,6 +127,24 @@ class HouseholdViewModel @Inject constructor(
 
     fun onRefresh() = refresh()
 
+    /**
+     * The Household screen's periodic tick while it is visible. Polls only what can change for
+     * this user and that nothing else already refreshes (QA 2026-12-05 F8):
+     * - In a household, `HouseholdForegroundSync` already re-fetches the household (roster) every
+     *   30 s app-wide and [uiState] follows the cache, so only an owner's sent invites are polled.
+     * - With no household, the app-level sync doesn't run, so this does a full [refresh] — that is
+     *   what picks up a new incoming invite.
+     */
+    fun onAutoRefreshTick() {
+        viewModelScope.launch {
+            if (householdRepository.observeMyHousehold().first() == null) {
+                refresh()
+            } else {
+                refreshOutstandingInvites()
+            }
+        }
+    }
+
     private fun refresh() {
         viewModelScope.launch {
             _isRefreshing.value = true

@@ -601,4 +601,50 @@ class RecipeEditorViewModelTest {
         assertEquals("Hello", vm.state.value.recipeFields.title)
         vm.viewModelScope.cancel()
     }
+
+    // --- Save on ON_STOP (QA F10) ---
+
+    @Test
+    fun `screen stopping saves the draft without waiting for the auto-save tick`() = runTest {
+        // Given a new recipe with a title typed seconds ago
+        val vm = createViewModel()
+        vm.dispatch(EditorAction.TitleChanged("Half-typed title"))
+        assertEquals(0, recipeDraftDao.count())
+
+        // When the app goes to the background
+        vm.dispatch(EditorAction.ScreenStopped)
+
+        // Then the draft is already in Room, so process death loses nothing
+        val draft = recipeDraftDao.getDraft(vm.state.value.recipeId)
+        assertEquals("Half-typed title", draft?.title)
+        vm.viewModelScope.cancel()
+    }
+
+    @Test
+    fun `screen stopping with no edits writes no draft`() = runTest {
+        // Given an untouched editor
+        val vm = createViewModel()
+
+        // When the app goes to the background
+        vm.dispatch(EditorAction.ScreenStopped)
+
+        // Then nothing is saved
+        assertEquals(0, recipeDraftDao.count())
+        vm.viewModelScope.cancel()
+    }
+
+    @Test
+    fun `screen stopping after a discard does not write the draft back`() = runTest {
+        // Given edits the user then discarded
+        val vm = createViewModel()
+        vm.dispatch(EditorAction.TitleChanged("Thrown away"))
+        vm.dispatch(EditorAction.DiscardDraft)
+
+        // When the editor stops on the way out
+        vm.dispatch(EditorAction.ScreenStopped)
+
+        // Then the discarded draft stays gone
+        assertEquals(0, recipeDraftDao.count())
+        vm.viewModelScope.cancel()
+    }
 }

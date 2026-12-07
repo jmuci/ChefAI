@@ -278,6 +278,44 @@ class RecipeSearchViewModelTest {
     }
 
     @Test
+    fun `a symbol-only query shows Empty without reaching the repository`() = testScope.runTest {
+        for (query in listOf("_", "%", " %_ ", "!?#")) {
+            viewModel.uiState.test {
+                assertThat(awaitItem()).isEqualTo(SearchUiState.Idle)
+
+                // When the user types only symbols
+                viewModel.onQueryChanged(query)
+                advanceTimeBy(400)
+                runCurrent()
+
+                // Then "No recipes found" shows, not a blank screen, and nothing is searched
+                assertThat(awaitItem()).isEqualTo(SearchUiState.Empty)
+                assertThat(searchRepository.queriesReceived).isEmpty()
+
+                viewModel.onQueryChanged("")
+                advanceTimeBy(400)
+                runCurrent()
+                cancelAndIgnoreRemainingEvents()
+            }
+        }
+    }
+
+    @Test
+    fun `a query with letters among symbols still searches`() = testScope.runTest {
+        viewModel.uiState.test {
+            assertThat(awaitItem()).isEqualTo(SearchUiState.Idle)
+
+            viewModel.onQueryChanged("%rye_")
+            advanceTimeBy(400)
+            runCurrent()
+
+            assertThat(awaitItem()).isEqualTo(SearchUiState.Searching)
+            assertThat(searchRepository.queriesReceived).containsExactly("%rye_")
+            cancelAndIgnoreRemainingEvents()
+        }
+    }
+
+    @Test
     fun `an empty result list surfaces as Empty, not a zero-item Results`() = testScope.runTest {
         searchRepository.outcomeToReturn = RecipeSearchOutcome(emptyList(), false, RecipeSearchSource.REMOTE)
 

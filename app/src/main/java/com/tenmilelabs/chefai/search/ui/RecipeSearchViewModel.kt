@@ -137,7 +137,13 @@ class RecipeSearchViewModel @Inject constructor(
         .distinctUntilChanged()
         .flatMapLatest<_, SearchUiState> { request ->
             val trimmed = request.query
-            if (trimmed.length < MIN_QUERY_LENGTH) {
+            if (trimmed.isSymbolsOnly()) {
+                // Nothing searchable is left, so this can match no recipe — say so, the same way
+                // a longer symbol run (`%25%25`) already ends up, rather than leaving the expanded
+                // bar blank (QA 2026-12-05 F15). Checked before the length gate so `_` and `%`
+                // behave like `%%%`.
+                flowOf(SearchUiState.Empty)
+            } else if (trimmed.length < MIN_QUERY_LENGTH) {
                 flowOf(SearchUiState.Idle)
             } else {
                 flow {
@@ -344,6 +350,9 @@ class RecipeSearchViewModel @Inject constructor(
         }
     }
 }
+
+/** Non-empty, with no letter or digit in it: `_`, `%`, `!?`. Such a query matches no recipe. */
+private fun String.isSymbolsOnly(): Boolean = isNotEmpty() && none(Char::isLetterOrDigit)
 
 /** Confirms a bookmark change made from a result row; the go-to toggle and un-starring show for themselves. */
 private fun BookmarkUpdate.snackbarMessage(): Int? = when (this) {

@@ -40,6 +40,7 @@ import com.tenmilelabs.chefai.core.ui.components.flat.avatarInitials
 import com.tenmilelabs.chefai.core.ui.components.flat.flatToggleableWithLongClick
 import com.tenmilelabs.chefai.core.ui.icons.ChefAIIcons
 import com.tenmilelabs.chefai.core.ui.theme.ChefAITheme
+import com.tenmilelabs.chefai.mealplans.domain.shoppinglist.CheckedBy
 
 /** What a row asks of its screen. One lambda, so the row's signature doesn't grow with each gesture. */
 sealed interface ShoppingListRowAction {
@@ -74,7 +75,7 @@ fun ShoppingListRow(
     isChecked: Boolean,
     onAction: (ShoppingListRowAction) -> Unit,
     isApproximate: Boolean = false,
-    checkedByName: String? = null,
+    checkedBy: CheckedBy? = null,
     actionsVisible: Boolean = false,
     isCustom: Boolean = false,
     addedByName: String? = null,
@@ -134,9 +135,12 @@ fun ShoppingListRow(
                 overflow = TextOverflow.Ellipsis,
                 modifier = Modifier.sweepingStrikeThrough(contentColor) { strike.value },
             )
-            if (checkedByName != null) {
+            if (checkedBy != null) {
                 Text(
-                    text = stringResource(R.string.shopping_list_checked_by, checkedByName),
+                    text = when (checkedBy) {
+                        is CheckedBy.Member -> stringResource(R.string.shopping_list_checked_by, checkedBy.displayName)
+                        CheckedBy.FormerMember -> stringResource(R.string.shopping_list_checked_by_former_member)
+                    },
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
@@ -283,7 +287,7 @@ private fun ShoppingListRowCheckedByPreview() {
             name = "Chicken breast",
             quantityLabel = "500 g",
             isChecked = true,
-            checkedByName = "Alex",
+            checkedBy = CheckedBy.Member("Alex"),
             onAction = {},
         )
     }
@@ -297,7 +301,7 @@ private fun ShoppingListRowCheckedByDarkPreview() {
             name = "Chicken breast",
             quantityLabel = "500 g",
             isChecked = true,
-            checkedByName = "Alex",
+            checkedBy = CheckedBy.Member("Alex"),
             onAction = {},
         )
     }

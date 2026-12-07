@@ -457,10 +457,10 @@ class ShoppingListBuilderTest {
         assertThat(produce.items.filter { it.displayName != "banana" }.all { !it.isChecked }).isTrue()
     }
 
-    // --- checkedByName ---
+    // --- checkedBy ---
 
     @Test
-    fun `a ticked item resolves checkedByName from the checker map`() {
+    fun `a ticked item resolves checkedBy from the checker map`() {
         val recipe = UUID.randomUUID()
         val ingredients = listOf(ingredient(recipe, 0, "onion", 1.0))
 
@@ -469,10 +469,10 @@ class ShoppingListBuilderTest {
             slotCountByRecipe = mapOf(recipe to 1),
             plannedServings = 0,
             checkedKeys = setOf("onion"),
-            checkedByNames = mapOf("onion" to "Alex"),
+            checkedBy = mapOf("onion" to CheckedBy.Member("Alex")),
         )
 
-        assertThat(list.allItems().single().checkedByName).isEqualTo("Alex")
+        assertThat(list.allItems().single().checkedBy).isEqualTo(CheckedBy.Member("Alex"))
     }
 
     @Test
@@ -485,14 +485,14 @@ class ShoppingListBuilderTest {
             slotCountByRecipe = mapOf(recipe to 1),
             plannedServings = 0,
             checkedKeys = emptySet(),
-            checkedByNames = mapOf("onion" to "Alex"),
+            checkedBy = mapOf("onion" to CheckedBy.Member("Alex")),
         )
 
-        assertThat(list.allItems().single().checkedByName).isNull()
+        assertThat(list.allItems().single().checkedBy).isNull()
     }
 
     @Test
-    fun `a ticked item with no known checker has a null checkedByName`() {
+    fun `a ticked item with no known checker has a null checkedBy`() {
         val recipe = UUID.randomUUID()
         val ingredients = listOf(ingredient(recipe, 0, "onion", 1.0))
 
@@ -503,7 +503,7 @@ class ShoppingListBuilderTest {
             checkedKeys = setOf("onion"),
         )
 
-        assertThat(list.allItems().single().checkedByName).isNull()
+        assertThat(list.allItems().single().checkedBy).isNull()
     }
 
     // --- Amounts that aren't amounts (no stated quantity, "to taste", descriptors) ---

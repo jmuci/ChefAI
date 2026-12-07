@@ -355,6 +355,7 @@
     <string name="shopping_list_progress" tools:ignore="PluralsCandidate">%1$d of %2$d picked up</string>
     <string name="shopping_list_uncheck_all">Uncheck all</string>
     <string name="shopping_list_checked_by">Checked by %1$s</string>
+    <string name="shopping_list_checked_by_former_member">Checked by a former member</string>
     <string name="shopping_list_add_label">Add an item</string>
     <string name="shopping_list_add_placeholder">Paper towels, lemons…</string>
     <string name="shopping_list_add_action">Add to list</string>
@@ -582,6 +583,9 @@
     <string name="accept_invite_invalid_subtitle">It may have expired, been revoked, or already been used.</string>
     <string name="accept_invite_already_title">You\'re already in a household</string>
     <string name="accept_invite_already_subtitle">Leave your current household before joining a new one.</string>
+    <string name="accept_invite_already_this_title">You\'re already in %1$s</string>
+    <string name="accept_invite_already_this_subtitle">This invite is for the household you\'re in, so there\'s nothing to join.</string>
+    <string name="accept_invite_open_household_button">Open household</string>
     <string name="accept_invite_joined_title">You\'re in!</string>
     <string name="accept_invite_joined_subtitle">You can now see and edit the shared meal plan and shopping list.</string>
     <string name="accept_invite_joined_button">Go to household</string>

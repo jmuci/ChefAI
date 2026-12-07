@@ -11,6 +11,7 @@ import com.tenmilelabs.chefai.household.domain.repository.HouseholdRepository
 import com.tenmilelabs.chefai.mealplans.domain.model.MealSlot
 import com.tenmilelabs.chefai.mealplans.domain.repository.MealPlanRepository
 import com.tenmilelabs.chefai.mealplans.domain.repository.ShoppingListRepository
+import com.tenmilelabs.chefai.mealplans.domain.shoppinglist.CheckedBy
 import com.tenmilelabs.chefai.mealplans.domain.shoppinglist.ShoppingList
 import com.tenmilelabs.chefai.mealplans.domain.shoppinglist.ShoppingListBuilder
 import com.tenmilelabs.chefai.mealplans.domain.shoppinglist.ShoppingListItem
@@ -24,6 +25,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flowOf
@@ -76,6 +78,13 @@ class ShoppingListViewModel @Inject constructor(
     /** The text in the "add an item" box. Kept out of [uiState] so typing doesn't rebuild the list. */
     val draft: StateFlow<String> = _draft.asStateFlow()
 
+    /**
+     * Checkers the roster was successfully re-read for and who were still missing from it — i.e.
+     * people who have left. Only these get "Checked by a former member"; an id not yet re-read
+     * shows no line, so a brand-new member isn't briefly called a former one.
+     */
+    private val _rosterRefreshedFor = MutableStateFlow<Set<UUID>>(emptySet())
+
     init {
         // A member who joined after this device last read the roster can tick an item before the
         // cached roster knows their name, which leaves the "Checked by" line blank. Re-read the
@@ -95,7 +104,9 @@ class ShoppingListViewModel @Inject constructor(
             }
                 .distinctUntilChanged()
                 .collect { unknown ->
-                    if (tried.addAll(unknown)) householdRepository.refresh()
+                    if (tried.addAll(unknown)) {
+                        householdRepository.refresh().onSuccess { _rosterRefreshedFor.update { it + unknown } }
+                    }
                 }
         }
     }
@@ -116,9 +127,9 @@ class ShoppingListViewModel @Inject constructor(
                     shoppingListRepository.observeIngredientsForRecipes(slotCounts.keys.toList()),
                     shoppingListRepository.observeCheckedState(mealPlanId),
                     userPreferencesRepository.measurementSystem,
-                    householdRepository.observeMyHousehold(),
+                    householdRepository.observeMyHousehold().combine(_rosterRefreshedFor, ::Pair),
                     shoppingListRepository.observeCustomItems(mealPlanId),
-                ) { ingredients, checkedState, measurementSystem, household, customItems ->
+                ) { ingredients, checkedState, measurementSystem, (household, rosterRefreshedFor), customItems ->
                     val members = household?.members.orEmpty()
                     ShoppingListUiState.Success(
                         planName = plan.name,
@@ -128,8 +139,14 @@ class ShoppingListViewModel @Inject constructor(
                             plannedServings = plan.preferences.servingsPerMeal,
                             checkedKeys = checkedState.checkedKeys,
                             measurementSystem = measurementSystem,
-                            checkedByNames = checkedState.checkedByUserIds.mapNotNull { (itemKey, userId) ->
-                                members.firstOrNull { it.userId == userId }?.displayName?.let { itemKey to it }
+                            checkedBy = checkedState.checkedByUserIds.mapNotNull { (itemKey, userId) ->
+                                val name = members.firstOrNull { it.userId == userId }?.displayName
+                                when {
+                                    name != null -> itemKey to CheckedBy.Member(name)
+                                    household != null && userId in rosterRefreshedFor ->
+                                        itemKey to CheckedBy.FormerMember
+                                    else -> null
+                                }
                             }.toMap(),
                             displayNameOverrides = checkedState.displayNameOverrides,
                             removedKeys = checkedState.removedKeys,

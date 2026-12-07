@@ -150,8 +150,13 @@ class FakeHouseholdRepository : HouseholdRepository {
         return declineInviteResult
     }
 
-    override suspend fun listOutstandingInvites(): Result<List<HouseholdInvite>> =
-        listOutstandingInvitesResult
+    var listOutstandingInvitesCount = 0
+        private set
+
+    override suspend fun listOutstandingInvites(): Result<List<HouseholdInvite>> {
+        listOutstandingInvitesCount++
+        return listOutstandingInvitesResult
+    }
 
     override suspend fun revokeInvite(inviteId: UUID): Result<Unit> {
         lastRevokedInviteId = inviteId
