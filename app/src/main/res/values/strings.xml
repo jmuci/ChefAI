@@ -582,6 +582,9 @@
     <string name="accept_invite_invalid_subtitle">It may have expired, been revoked, or already been used.</string>
     <string name="accept_invite_already_title">You\'re already in a household</string>
     <string name="accept_invite_already_subtitle">Leave your current household before joining a new one.</string>
+    <string name="accept_invite_already_this_title">You\'re already in %1$s</string>
+    <string name="accept_invite_already_this_subtitle">This invite is for the household you\'re in, so there\'s nothing to join.</string>
+    <string name="accept_invite_open_household_button">Open household</string>
     <string name="accept_invite_joined_title">You\'re in!</string>
     <string name="accept_invite_joined_subtitle">You can now see and edit the shared meal plan and shopping list.</string>
     <string name="accept_invite_joined_button">Go to household</string>

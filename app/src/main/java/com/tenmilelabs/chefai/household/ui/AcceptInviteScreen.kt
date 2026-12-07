@@ -109,6 +109,12 @@ fun AcceptInviteContent(
                 buttonText = stringResource(R.string.accept_invite_joined_button),
                 onButtonClick = onNavigateToHousehold,
             )
+            is AcceptInviteUiState.AlreadyInThisHousehold -> MessageContent(
+                title = stringResource(R.string.accept_invite_already_this_title, uiState.householdName),
+                subtitle = stringResource(R.string.accept_invite_already_this_subtitle),
+                buttonText = stringResource(R.string.accept_invite_open_household_button),
+                onButtonClick = onNavigateToHousehold,
+            )
             AcceptInviteUiState.Joined -> MessageContent(
                 title = stringResource(R.string.accept_invite_joined_title),
                 subtitle = stringResource(R.string.accept_invite_joined_subtitle),
@@ -365,6 +371,29 @@ private fun AcceptInviteAlreadyPreview() {
     ChefAITheme {
         AcceptInviteContent(
             uiState = AcceptInviteUiState.AlreadyInAHousehold,
+            onCodeChanged = {},
+            onSubmitCode = {},
+            onAccept = {},
+            onRetry = {},
+            onNavigateToHousehold = {},
+            onNavigateToLogin = {},
+            onNavigateToRegister = {},
+            onClose = {},
+        )
+    }
+}
+
+@Preview(name = "Accept invite – already in this household, light", showBackground = true)
+@Preview(
+    name = "Accept invite – already in this household, dark",
+    showBackground = true,
+    uiMode = android.content.res.Configuration.UI_MODE_NIGHT_YES,
+)
+@Composable
+private fun AcceptInviteAlreadyThisPreview() {
+    ChefAITheme {
+        AcceptInviteContent(
+            uiState = AcceptInviteUiState.AlreadyInThisHousehold("The Test Kitchen"),
             onCodeChanged = {},
             onSubmitCode = {},
             onAccept = {},

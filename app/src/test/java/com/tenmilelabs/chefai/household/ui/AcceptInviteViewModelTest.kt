@@ -11,7 +11,9 @@ import com.tenmilelabs.chefai.core.testutil.createTestSessionManagerWithAuthSour
 import com.tenmilelabs.chefai.core.ui.navigation.AppDestinationArgs
 import com.tenmilelabs.chefai.core.util.MainCoroutineRule
 import com.tenmilelabs.chefai.household.data.network.HouseholdApiException
+import com.tenmilelabs.chefai.core.domain.model.HouseholdRole
 import com.tenmilelabs.chefai.household.domain.model.Household
+import com.tenmilelabs.chefai.household.domain.model.HouseholdMember
 import com.tenmilelabs.chefai.household.domain.model.HouseholdInvitePreview
 import com.tenmilelabs.chefai.household.domain.model.HouseholdJoinOutcome
 import com.tenmilelabs.chefai.household.domain.repository.FakeHouseholdRepository
@@ -166,6 +168,48 @@ class AcceptInviteViewModelTest {
         assertThat(viewModel.uiState.value).isEqualTo(AcceptInviteUiState.AlreadyInAHousehold)
         viewModel.onAccept()
         assertThat(householdRepository.lastJoinedToken).isNull()
+    }
+
+    @Test
+    fun `a link for the household I'm already in resolves to AlreadyInThisHousehold without consuming the token`() = runTest {
+        // Given I'm in "The Test Kitchen", whose owner sent the link
+        householdRepository.previewInviteResult = Result.success(preview)
+        householdRepository.household = Household(
+            uuid = UuidV7Generator.newId(),
+            name = "The Test Kitchen",
+            ownerId = UuidV7Generator.newId(),
+            members = listOf(
+                HouseholdMember(UuidV7Generator.newId(), "Chef Owner", "", HouseholdRole.OWNER),
+                HouseholdMember(UuidV7Generator.newId(), "Me", "", HouseholdRole.MEMBER),
+            ),
+        )
+
+        // When I open the link
+        val viewModel = createViewModel(token = "abc")
+
+        // Then I'm told I'm already in it, and nothing joins
+        assertThat(viewModel.uiState.value)
+            .isEqualTo(AcceptInviteUiState.AlreadyInThisHousehold("The Test Kitchen"))
+        viewModel.onAccept()
+        assertThat(householdRepository.lastJoinedToken).isNull()
+    }
+
+    @Test
+    fun `a same-named household whose roster lacks the inviter still resolves to AlreadyInAHousehold`() = runTest {
+        // Given I'm in a different household that happens to share the invite's name
+        householdRepository.previewInviteResult = Result.success(preview)
+        householdRepository.household = Household(
+            uuid = UuidV7Generator.newId(),
+            name = "The Test Kitchen",
+            ownerId = UuidV7Generator.newId(),
+            members = listOf(HouseholdMember(UuidV7Generator.newId(), "Someone Else", "", HouseholdRole.OWNER)),
+        )
+
+        // When I open the link
+        val viewModel = createViewModel(token = "abc")
+
+        // Then I get the generic "leave first" outcome
+        assertThat(viewModel.uiState.value).isEqualTo(AcceptInviteUiState.AlreadyInAHousehold)
     }
 
     @Test
