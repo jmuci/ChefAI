@@ -1,7 +1,8 @@
 # ADR 020 – User-Created Ingredients
 
 **Date:** December 2026
-**Status:** Accepted (December 2026; implementation in progress)
+**Status:** Accepted and implemented (December 2026): backend [Chef.ai_Backend#148](https://github.com/jmuci/Chef.ai_Backend/pull/148),
+Android [#380](https://github.com/jmuci/ChefAI/pull/380), web [chefai-web#53](https://github.com/jmuci/chefai-web/pull/53)
 **Author:** Claude (Opus 5.5), on behalf of Jose Mucientes
 **Related:** [#105](https://github.com/jmuci/ChefAI/issues/105) (ingredients part only), [#101](https://github.com/jmuci/ChefAI/issues/101),
 [#338](https://github.com/jmuci/ChefAI/issues/338) (closed), [ADR-006](adr-006-sync-protocol.md) (sync protocol),
@@ -133,6 +134,11 @@ The client sends `displayName` only for refs whose local row is `PENDING`. On `a
 
 - Editor: "Add “<text>” as a new ingredient" when the search has no exact match. It mints a UUIDv7 and pushes it with
   `displayName`. The "Pick an ingredient from the list" validation goes away.
+  - *Amended in PR 3:* adding is an explicit pick, so a typed name that wasn't picked or added still blocks saving
+    ("Pick an ingredient from the list, or add it as new."). Saving free text would turn a half-typed "tomat", or a
+    catalogue name the user didn't click, into a new ingredient. Android saves free text, so the clients differ on
+    purpose. The id is minted at save time with `randomUUID` (v4), like the web's recipe and step ids; the server
+    accepts any UUID. New names are capped at 100 characters (the server allows 200).
 - Import: unmatched lines become new ingredients instead of blocking the save. Picking a catalogue match stays
   possible.
 
@@ -159,11 +165,13 @@ the recipe).
 1. **Autocomplete on Android** lists every local ingredient row, including user rows that arrived with someone
    else's shared recipe. Keep that (it helps households reuse names), or filter to catalogue plus own rows (needs an
    `ownerId` or `origin` column in Room, which would be a schema change)? Proposed: keep it for the MVP.
+   **Resolved:** kept.
 2. **Repair mechanism:** a Room migration that runs SQL only (version bump, no schema change) versus a DataStore flag
    checked at sync start. Proposed: the migration, since it runs exactly once and is covered by the migration tests.
+   **Resolved:** the migration (20→21), with the `updatedAt` nudge described in §4.
 3. **Account deletion:** with `ON DELETE SET NULL`, a deleted user's ingredient names stay while someone else's
    recipe references them. Proposed: also delete that user's `USER` rows that nothing references, inside
-   `AccountDeletionRepository`.
+   `AccountDeletionRepository`. **Resolved:** done in the backend PR.
 
 ## Implementation plan
 
