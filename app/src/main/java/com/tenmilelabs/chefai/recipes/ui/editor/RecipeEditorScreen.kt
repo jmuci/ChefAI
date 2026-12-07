@@ -44,6 +44,8 @@ import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LifecycleEventEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.tenmilelabs.chefai.R
 import com.tenmilelabs.chefai.core.data.local.room.relations.RecipeIngredient
@@ -94,6 +96,9 @@ fun RecipeEditorScreen(
 ) {
     val state by viewModel.state.collectAsStateWithLifecycle()
     var showUnsavedDialog by remember { mutableStateOf(false) }
+
+    // Save the draft when the app goes to the background, not just on the auto-save timer.
+    LifecycleEventEffect(Lifecycle.Event.ON_STOP) { viewModel.dispatch(EditorAction.ScreenStopped) }
 
     val attemptClose = {
         if (state.isDirty) showUnsavedDialog = true else onNavigateBack()

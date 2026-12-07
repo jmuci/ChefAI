@@ -70,6 +70,12 @@ sealed interface EditorAction {
     /** The user chose "Discard" on the unsaved-changes dialog: drop the auto-saved draft too. */
     data object DiscardDraft : EditorAction
 
+    /**
+     * The screen stopped (`ON_STOP`: app backgrounded or screen covered). Saves the draft now rather
+     * than waiting for the next auto-save tick, so process death loses nothing (QA F10).
+     */
+    data object ScreenStopped : EditorAction
+
     // Language confirmation prompt
     data class LanguagePromptSelectionChanged(val code: String) : EditorAction
     data object LanguagePromptConfirmed : EditorAction

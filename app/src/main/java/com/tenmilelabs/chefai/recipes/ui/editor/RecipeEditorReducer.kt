@@ -300,10 +300,11 @@ object RecipeEditorReducer {
 
         is EditorAction.LanguagePromptDismissed -> state.copy(languagePrompt = null)
 
-        // Save, ConfirmDelete, DiscardDraft: handled by ViewModel, no state change here
+        // Save, ConfirmDelete, DiscardDraft, ScreenStopped: handled by ViewModel, no state change here
         is EditorAction.Save,
         is EditorAction.ConfirmDelete,
-        is EditorAction.DiscardDraft -> state
+        is EditorAction.DiscardDraft,
+        is EditorAction.ScreenStopped -> state
     }
 
     /**
