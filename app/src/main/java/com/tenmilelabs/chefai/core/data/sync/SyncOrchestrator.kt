@@ -62,6 +62,8 @@ import com.tenmilelabs.chefai.auth.domain.SessionManager
 import com.tenmilelabs.chefai.recipes.data.network.RecipeDetailNetworkDataSource
 import com.tenmilelabs.chefai.recipes.data.network.RecipeDetailNetworkResult
 import kotlinx.coroutines.CoroutineDispatcher
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import timber.log.Timber
 import java.util.UUID
@@ -141,14 +143,24 @@ class SyncOrchestrator @Inject constructor(
         private fun parseUuidOrNull(value: String): UUID? = runCatching { UUID.fromString(value) }.getOrNull()
     }
 
-    override suspend fun sync(): SyncResult = withContext(ioDispatcher) {
+    /**
+     * One push or pull at a time. WorkManager can run two SyncWorkers at once (the periodic work
+     * has its own unique name, and REPLACE cancels a running worker that may still be mid-write),
+     * and two runs both pulling from the same checkpoint download everything twice and race on the
+     * same rows (QA F6). A run that waits here pulls from wherever the first one left the checkpoint.
+     */
+    private val runLock = Mutex()
+
+    override suspend fun sync(): SyncResult = withContext(ioDispatcher) { runLock.withLock { syncLocked() } }
+
+    private suspend fun syncLocked(): SyncResult {
         val dirtyBefore = dirtyVersions()
         val pushResult = push()
         val pullResult = pull()
         // A dirty version this run never saw: an edit made mid-sync, or a row the push re-keyed
         // after an *_ID_TAKEN error.
         val hasUnsentChanges = !dirtyBefore.containsAll(dirtyVersions())
-        SyncResult(pushResult, pullResult, hasUnsentChanges)
+        return SyncResult(pushResult, pullResult, hasUnsentChanges)
     }
 
     /** Every dirty row this device would push, keyed by table, id and `updatedAt`. */
@@ -161,7 +173,7 @@ class SyncOrchestrator @Inject constructor(
         dirtySavedPlansForCurrentUser().forEach { add(Triple("savedPlan", it.uuid, it.updatedAt)) }
     }
 
-    override suspend fun pushPendingChanges(): PushResult = withContext(ioDispatcher) { push() }
+    override suspend fun pushPendingChanges(): PushResult = withContext(ioDispatcher) { runLock.withLock { push() } }
 
     override suspend fun countPendingChanges(): Int = withContext(ioDispatcher) {
         dirtyRecipesForCurrentUser().size +

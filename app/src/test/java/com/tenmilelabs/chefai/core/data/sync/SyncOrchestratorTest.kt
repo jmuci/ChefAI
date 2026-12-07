@@ -81,6 +81,9 @@ import com.tenmilelabs.chefai.recipes.data.network.FakeRecipeDetailNetworkDataSo
 import com.tenmilelabs.chefai.recipes.data.network.RecipeDetailNetworkResult
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.runTest
@@ -2631,5 +2634,49 @@ class SyncOrchestratorTest {
         val result = syncOrchestrator.sync()
 
         assertThat(result.hasUnsentChanges).isFalse()
+    }
+
+    @Test
+    fun `two syncs started together run one after the other`() = runTest(testDispatcher) {
+        // Given each pull stays in flight for a while and we count overlapping pulls
+        var inFlight = 0
+        var maxInFlight = 0
+        syncNetworkDataSource.onPull = {
+            inFlight++
+            maxInFlight = maxOf(maxInFlight, inFlight)
+            delay(1_000)
+            inFlight--
+        }
+
+        // When two syncs start at the same moment (QA F6: login's sync plus a periodic run)
+        listOf(async { syncOrchestrator.sync() }, async { syncOrchestrator.sync() }).awaitAll()
+
+        // Then both pulled, but never at the same time
+        assertThat(syncNetworkDataSource.capturedPullCalls).hasSize(2)
+        assertThat(maxInFlight).isEqualTo(1)
+    }
+
+    @Test
+    fun `a logout push waits for a sync in progress`() = runTest(testDispatcher) {
+        // Given a sync whose pull stays in flight, and an edit made while it does
+        var pullInFlight = false
+        var pushedDuringPull = false
+        syncNetworkDataSource.onPull = {
+            pullInFlight = true
+            recipeDao.upsertRecipe(createDirtyRecipe(uuid = recipeId1))
+            delay(1_000)
+            pullInFlight = false
+        }
+        syncNetworkDataSource.onPush = { if (pullInFlight) pushedDuringPull = true }
+
+        // When logout pushes pending changes during that sync
+        val running = async { syncOrchestrator.sync() }
+        val logoutPush = async { syncOrchestrator.pushPendingChanges() }
+        listOf(running, logoutPush).awaitAll()
+
+        // Then its push waited for the sync instead of interleaving with the pull
+        assertThat(pushedDuringPull).isFalse()
+        assertThat(syncNetworkDataSource.capturedPushRequests.flatMap { it.recipes }.map { it.uuid })
+            .contains(recipeId1.toString())
     }
 }

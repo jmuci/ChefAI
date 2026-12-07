@@ -42,6 +42,9 @@ class FakeSyncNetworkDataSource : SyncNetworkDataSource {
     /** Runs once the request is captured, before the response — simulates an edit made while the push is in flight. */
     var onPush: (suspend () -> Unit)? = null
 
+    /** Runs once the pull is captured, before the response — lets a test hold a pull in flight. */
+    var onPull: (suspend () -> Unit)? = null
+
     override suspend fun pushRecipes(request: SyncPushRequest): SyncPushResponse {
         pushException?.let { throw it }
         capturedPushRequests.add(request)
@@ -64,6 +67,7 @@ class FakeSyncNetworkDataSource : SyncNetworkDataSource {
     override suspend fun pullRecipes(since: Long, limit: Int): SyncPullResponse {
         pullException?.let { throw it }
         capturedPullCalls.add(since to limit)
+        onPull?.invoke()
 
         return if (pullResponses.isNotEmpty()) {
             pullResponses.removeFirst()
