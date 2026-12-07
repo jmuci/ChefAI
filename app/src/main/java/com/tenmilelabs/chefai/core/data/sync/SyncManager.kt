@@ -113,6 +113,10 @@ class SyncManager @Inject constructor(
     override fun schedulePeriodicSync() {
         val request = PeriodicWorkRequestBuilder<SyncWorker>(PERIODIC_SYNC_INTERVAL, TimeUnit.MINUTES)
             .setConstraints(periodicSyncConstraints())
+            // Every caller also requests an immediate sync. Without a delay a newly scheduled
+            // periodic (after login, since logout cancels it) runs its first period at once, as a
+            // second full pull alongside that sync (QA F6).
+            .setInitialDelay(PERIODIC_SYNC_INTERVAL, TimeUnit.MINUTES)
             .setBackoffCriteria(BackoffPolicy.EXPONENTIAL, BACKOFF_DELAY_SECONDS, TimeUnit.SECONDS)
             .build()
         WorkManager.getInstance(context)
