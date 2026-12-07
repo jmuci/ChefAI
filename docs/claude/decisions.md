@@ -24,6 +24,7 @@ One line each, on purpose — the ADR is the source of truth, and longer summari
 | 017 | [Cook History Sync](../adrs/adr-017-cook-history-sync.md) | Oct 2026 | Event log keyed by client id; un-mark tombstones, and a tombstone is final. |
 | 018 | [Saved Meal Plans](../adrs/adr-018-saved-meal-plans.md) | Nov 2026 | A saved plan is a template snapshot in its own table, synced LWW. |
 | 019 | [Sign in with Google](../adrs/adr-019-sign-in-with-google.md) | Nov 2026 | *Proposed.* Google ID token exchanged once for our own JWTs; identities keyed by `sub`. |
+| 020 | [User-Created Ingredients](../adrs/adr-020-user-created-ingredients.md) | Dec 2026 | Clients create owned `USER` rows in `ingredients`; a ref carries its name; user rows travel only with recipes that use them. |
 
 ## Merged or Superseded
 
