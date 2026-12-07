@@ -84,4 +84,14 @@ interface IngredientDao {
 
     @Query("SELECT uuid FROM ingredients WHERE uuid IN (:uuids) AND syncState = 'SYNCED'")
     suspend fun getSyncedExistingIds(uuids: List<UUID>): List<UUID>
+
+    @Query("SELECT * FROM ingredients WHERE uuid IN (:uuids)")
+    suspend fun getByIds(uuids: List<UUID>): List<IngredientEntity>
+
+    /**
+     * Upgrades rows in [uuids] from PENDING to SYNCED: the server created them from a pushed name
+     * (ADR-020). Any other state is left alone.
+     */
+    @Query("UPDATE ingredients SET syncState = 'SYNCED' WHERE uuid IN (:uuids) AND syncState = 'PENDING'")
+    suspend fun markSyncedIfPending(uuids: List<UUID>)
 }

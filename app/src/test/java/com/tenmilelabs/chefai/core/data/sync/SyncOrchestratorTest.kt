@@ -940,8 +940,8 @@ class SyncOrchestratorTest {
         }
 
     @Test
-    fun `push filters out ingredient refs not known to server`() = runTest(testDispatcher) {
-        val fakeIngredientId = UUID.randomUUID() // not in ingredientDao → not SYNCED
+    fun `push leaves out an ingredient ref with no local row`() = runTest(testDispatcher) {
+        val fakeIngredientId = UUID.randomUUID() // not in ingredientDao: no name to send
         val recipe = createDirtyRecipe(uuid = recipeId1)
         recipeDao.upsertRecipe(recipe)
         recipeIngredientDao.upsertRecipeIngredient(
@@ -953,6 +953,84 @@ class SyncOrchestratorTest {
         val dto = syncNetworkDataSource.capturedPushRequests[0].recipes[0]
         assertThat(dto.ingredients).isEmpty()
     }
+
+    @Test
+    fun `push sends a device-created ingredient with its name and a known one by id only`() = runTest(testDispatcher) {
+        // Given a recipe with one catalogue ingredient and one the user typed in (ADR-020)
+        val known = UuidV7Generator.newId()
+        val typed = UuidV7Generator.newId()
+        ingredientDao.upsertIngredient(ingredient(known, "Milk", SyncState.SYNCED))
+        ingredientDao.upsertIngredient(ingredient(typed, "  large eggs ", SyncState.PENDING))
+        recipeDao.upsertRecipe(createDirtyRecipe(uuid = recipeId1))
+        recipeIngredientDao.upsertRecipeIngredient(RecipeIngredientEntity(recipeId1, known, 300.0, "ml", 1000L))
+        recipeIngredientDao.upsertRecipeIngredient(RecipeIngredientEntity(recipeId1, typed, 2.0, "piece", 1000L))
+
+        // When it is pushed
+        syncOrchestrator.sync()
+
+        // Then both refs are sent, only the new one with its (trimmed) name
+        val sent = syncNetworkDataSource.capturedPushRequests[0].recipes[0].ingredients.associateBy { it.ingredientId }
+        assertThat(sent.keys).containsExactly(known.toString(), typed.toString())
+        assertThat(sent.getValue(known.toString()).displayName).isNull()
+        assertThat(sent.getValue(typed.toString()).displayName).isEqualTo("large eggs")
+    }
+
+    @Test
+    fun `an accepted push marks the named ingredient and its ref SYNCED`() = runTest(testDispatcher) {
+        val typed = UuidV7Generator.newId()
+        ingredientDao.upsertIngredient(ingredient(typed, "Lemon wedges", SyncState.PENDING))
+        recipeDao.upsertRecipe(createDirtyRecipe(uuid = recipeId1))
+        recipeIngredientDao.upsertRecipeIngredient(RecipeIngredientEntity(recipeId1, typed, 1.0, "piece", 1000L))
+        syncNetworkDataSource.pushResponses.addLast(
+            SyncPushResponse(
+                accepted = listOf(AcceptedEntityDto(recipeId1.toString(), 5000L)),
+                conflicts = emptyList(),
+                errors = emptyList(),
+                serverTimestamp = 5000L
+            )
+        )
+
+        syncOrchestrator.sync()
+
+        assertThat(requireNotNull(ingredientDao.getIngredientById(typed)).syncState).isEqualTo(SyncState.SYNCED)
+        assertThat(recipeIngredientDao.getIngredientsForRecipe(recipeId1).single().syncState).isEqualTo(SyncState.SYNCED)
+    }
+
+    @Test
+    fun `a name the server would refuse is left out of the push and stays PENDING`() = runTest(testDispatcher) {
+        val blank = UuidV7Generator.newId()
+        ingredientDao.upsertIngredient(ingredient(blank, "   ", SyncState.PENDING))
+        recipeDao.upsertRecipe(createDirtyRecipe(uuid = recipeId1))
+        recipeIngredientDao.upsertRecipeIngredient(RecipeIngredientEntity(recipeId1, blank, 1.0, "piece", 1000L))
+        syncNetworkDataSource.pushResponses.addLast(
+            SyncPushResponse(
+                accepted = listOf(AcceptedEntityDto(recipeId1.toString(), 5000L)),
+                conflicts = emptyList(),
+                errors = emptyList(),
+                serverTimestamp = 5000L
+            )
+        )
+
+        syncOrchestrator.sync()
+
+        assertThat(syncNetworkDataSource.capturedPushRequests[0].recipes[0].ingredients).isEmpty()
+        assertThat(requireNotNull(ingredientDao.getIngredientById(blank)).syncState).isEqualTo(SyncState.PENDING)
+        assertThat(recipeIngredientDao.getIngredientsForRecipe(recipeId1).single().syncState).isEqualTo(SyncState.PENDING)
+    }
+
+    @Test
+    fun `pushableIngredientName trims and refuses what the server would`() {
+        assertThat(SyncOrchestrator.pushableIngredientName("  Caster sugar ")).isEqualTo("Caster sugar")
+        assertThat(SyncOrchestrator.pushableIngredientName(" ")).isNull()
+        assertThat(SyncOrchestrator.pushableIngredientName("a\u0000b")).isNull()
+        assertThat(SyncOrchestrator.pushableIngredientName("x".repeat(SyncOrchestrator.MAX_INGREDIENT_NAME_LENGTH))).isNotNull()
+        assertThat(SyncOrchestrator.pushableIngredientName("x".repeat(SyncOrchestrator.MAX_INGREDIENT_NAME_LENGTH + 1))).isNull()
+    }
+
+    private fun ingredient(id: UUID, name: String, state: SyncState) = IngredientEntity(
+        uuid = id, displayName = name, allergenId = null, sourcePrimaryId = null,
+        updatedAt = 1000L, deletedAt = null, syncState = state,
+    )
 
     @Test
     fun `pull does not wipe a locally-pending ingredient the server was never told about`() = runTest(testDispatcher) {

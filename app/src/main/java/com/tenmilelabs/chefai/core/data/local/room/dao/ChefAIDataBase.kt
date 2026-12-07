@@ -58,7 +58,7 @@ import com.tenmilelabs.chefai.core.data.local.room.UuidConverters
         TagEntity::class,
         UserEntity::class
     ],
-    version = 20,
+    version = 21,
     exportSchema = true
 )
 @TypeConverters(UuidConverters::class)
@@ -532,6 +532,39 @@ val MIGRATION_19_20 = object : Migration(19, 20) {
             UPDATE `meal_plan_days`
             SET `dinnerUpdatedAt` = (SELECT `updatedAt` FROM `meal_plans` WHERE `meal_plans`.`uuid` = `meal_plan_days`.`mealPlanId`),
                 `lunchUpdatedAt` = (SELECT `updatedAt` FROM `meal_plans` WHERE `meal_plans`.`uuid` = `meal_plan_days`.`mealPlanId`)
+            """.trimIndent()
+        )
+    }
+}
+
+/**
+ * Data only, no schema change (ADR-020). Before user-created ingredients, the push left out every
+ * ingredient the device had created, and the recipe still came back SYNCED: the server copy lost
+ * those lines. This re-marks such recipes PENDING so the next push sends them again, now with the
+ * ingredients' names.
+ *
+ * `updatedAt` moves forward by [REPAIR_STAMP_NUDGE_MILLIS]. After an accept the device holds the
+ * server's accept time while the server keeps the device's edit time, so a device clock running
+ * ahead leaves the local stamp behind the server's, and an unchanged resend would lose LWW
+ * (`SERVER_NEWER`) and never repair. The nudge tolerates that skew; an edit made elsewhere more
+ * than the nudge after the last push still wins, and the device then pulls it, as before.
+ *
+ * Only a PENDING cross-ref counts: the device made it, so the recipe is the user's own. Refs that
+ * arrived with someone else's recipe are SYNCED.
+ */
+/** See [MIGRATION_20_21]. */
+internal const val REPAIR_STAMP_NUDGE_MILLIS = 5 * 60 * 1000L
+
+val MIGRATION_20_21 = object : Migration(20, 21) {
+    override fun migrate(db: SupportSQLiteDatabase) {
+        db.execSQL(
+            """
+            UPDATE `recipes` SET `syncState` = 'PENDING', `updatedAt` = `updatedAt` + $REPAIR_STAMP_NUDGE_MILLIS
+            WHERE `syncState` = 'SYNCED' AND `deletedAt` IS NULL AND `uuid` IN (
+                SELECT ri.`recipeId` FROM `recipe_ingredients` ri
+                JOIN `ingredients` i ON i.`uuid` = ri.`ingredientId`
+                WHERE ri.`syncState` = 'PENDING' AND ri.`deletedAt` IS NULL AND i.`syncState` = 'PENDING'
+            )
             """.trimIndent()
         )
     }

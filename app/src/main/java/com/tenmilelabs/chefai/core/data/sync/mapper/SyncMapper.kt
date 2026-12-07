@@ -80,10 +80,11 @@ fun RecipeStepEntity.toSyncDto(): SyncRecipeStepDto = SyncRecipeStepDto(
  * A non-finite quantity is sent as [com.tenmilelabs.chefai.core.domain.units.IngredientUnits.NO_AMOUNT]:
  * the sync `Json` can't encode NaN/Infinity, and one such row used to fail every push (#336).
  */
-fun RecipeIngredientEntity.toSyncDto(): SyncRecipeIngredientDto = SyncRecipeIngredientDto(
+fun RecipeIngredientEntity.toSyncDto(displayName: String? = null): SyncRecipeIngredientDto = SyncRecipeIngredientDto(
     ingredientId = ingredientId.toString(),
     quantity = IngredientQuantity.sanitized(quantity),
-    unit = unit
+    unit = unit,
+    displayName = displayName,
 )
 
 // --- Pull direction: DTO → Room entities ---

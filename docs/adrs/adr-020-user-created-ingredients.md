@@ -122,6 +122,11 @@ The client sends `displayName` only for refs whose local row is `PENDING`. On `a
   (`SyncService.kt:216`), so an unchanged recipe is accepted and gains its missing ingredients. If the recipe was
   edited elsewhere since, the server copy wins and the device pulls it, which is today's behaviour. This is a
   data-only Room migration (no schema change) or a one-shot flag; see open question 2.
+  - *Amended in PR 2:* "without touching `updatedAt`" doesn't hold. After an accept the device stores the server's
+    accept time while the server keeps the device's edit time, so a device clock running ahead leaves the local
+    stamp behind and the resend loses LWW (seen on an emulator 6 s ahead). The migration (20→21) moves `updatedAt`
+    forward 5 minutes instead. An edit made elsewhere within 5 minutes of the last push would be overwritten; later
+    ones still win.
 - No Room schema change.
 
 ### 5. Web

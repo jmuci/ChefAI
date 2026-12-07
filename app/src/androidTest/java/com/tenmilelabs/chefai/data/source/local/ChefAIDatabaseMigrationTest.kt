@@ -11,6 +11,8 @@ import com.tenmilelabs.chefai.core.data.local.room.dao.MIGRATION_16_17
 import com.tenmilelabs.chefai.core.data.local.room.dao.MIGRATION_17_18
 import com.tenmilelabs.chefai.core.data.local.room.dao.MIGRATION_18_19
 import com.tenmilelabs.chefai.core.data.local.room.dao.MIGRATION_19_20
+import com.tenmilelabs.chefai.core.data.local.room.dao.MIGRATION_20_21
+import com.tenmilelabs.chefai.core.data.local.room.dao.REPAIR_STAMP_NUDGE_MILLIS
 import com.tenmilelabs.chefai.core.data.local.room.dao.MIGRATION_1_2
 import com.tenmilelabs.chefai.core.data.local.room.dao.MIGRATION_2_3
 import com.tenmilelabs.chefai.core.data.local.room.dao.MIGRATION_3_4
@@ -809,15 +811,63 @@ class ChefAIDatabaseMigrationTest {
     }
 
     @Test
-    fun migrateAll1To20_succeeds() {
+    fun migrate20To21_rePendsOnlyRecipesHoldingAnUnsentIngredient() {
+        val lostIngredient = UUID.randomUUID()   // the user typed it; the server never got it
+        val catalogue = UUID.randomUUID()
+        val withLost = UUID.randomUUID()
+        val clean = UUID.randomUUID()
+        val deleted = UUID.randomUUID()
+        helper.createDatabase(TEST_DB, 20).use { db ->
+            fun recipe(id: UUID, deletedAt: Long?) = db.execSQL(
+                """
+                INSERT INTO recipes (uuid, title, description, imageUrl, imageUrlThumbnail, prepTimeMinutes,
+                    cookTimeMinutes, servings, creatorId, privacy, version, updatedAt, deletedAt, syncState)
+                VALUES (?, 'Pancakes', '', '', '', 5, 10, 2, ?, 'PRIVATE', 1, 777, ?, 'SYNCED')
+                """.trimIndent(),
+                arrayOf(id.toBlob(), UUID.randomUUID().toBlob(), deletedAt)
+            )
+            fun ingredient(id: UUID, state: String) = db.execSQL(
+                "INSERT INTO ingredients (uuid, displayName, updatedAt, syncState) VALUES (?, 'x', 1, ?)",
+                arrayOf(id.toBlob(), state)
+            )
+            fun ref(recipeId: UUID, ingredientId: UUID, state: String) = db.execSQL(
+                "INSERT INTO recipe_ingredients (recipeId, ingredientId, quantity, unit, updatedAt, syncState) VALUES (?, ?, 1, 'g', 1, ?)",
+                arrayOf(recipeId.toBlob(), ingredientId.toBlob(), state)
+            )
+            ingredient(lostIngredient, "PENDING")
+            ingredient(catalogue, "SYNCED")
+            recipe(withLost, deletedAt = null)
+            recipe(clean, deletedAt = null)
+            recipe(deleted, deletedAt = 900L)
+            ref(withLost, catalogue, "SYNCED")
+            ref(withLost, lostIngredient, "PENDING")
+            ref(clean, catalogue, "SYNCED")
+            ref(deleted, lostIngredient, "PENDING")
+        }
+
+        val db = helper.runMigrationsAndValidate(TEST_DB, 21, true, MIGRATION_20_21)
+
+        fun stateOf(id: UUID): Pair<String, Long> =
+            db.query("SELECT syncState, updatedAt FROM recipes WHERE uuid = ?", arrayOf(id.toBlob())).use { c ->
+                assertTrue(c.moveToFirst())
+                c.getString(0) to c.getLong(1)
+            }
+        // Nudged forward so a device clock running ahead can't lose the resend to LWW.
+        assertEquals("PENDING" to 777L + REPAIR_STAMP_NUDGE_MILLIS, stateOf(withLost))
+        assertEquals("SYNCED" to 777L, stateOf(clean))
+        assertEquals("SYNCED" to 777L, stateOf(deleted))
+    }
+
+    @Test
+    fun migrateAll1To21_succeeds() {
         helper.createDatabase(TEST_DB, 1).close()
 
         helper.runMigrationsAndValidate(
-            TEST_DB, 20, true,
+            TEST_DB, 21, true,
             MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7,
             MIGRATION_7_8, MIGRATION_8_9, MIGRATION_9_10, MIGRATION_10_11, MIGRATION_11_12,
             MIGRATION_12_13, MIGRATION_13_14, MIGRATION_14_15,
-            MIGRATION_15_16, MIGRATION_16_17, MIGRATION_17_18, MIGRATION_18_19, MIGRATION_19_20,
+            MIGRATION_15_16, MIGRATION_16_17, MIGRATION_17_18, MIGRATION_18_19, MIGRATION_19_20, MIGRATION_20_21,
         )
     }
 }

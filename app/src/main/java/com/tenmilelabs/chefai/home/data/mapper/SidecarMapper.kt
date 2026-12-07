@@ -74,9 +74,9 @@ private fun SidecarIngredient.serverIngredientId(): UUID? =
 
 /**
  * SYNCED only for a server-provided id. A minted id is PENDING, like any other ingredient the
- * device created: the push then leaves it out (see `SyncOrchestrator.buildSyncRecipeDto`) instead
- * of sending an id the server answers with INGREDIENT_NOT_FOUND, which rejected the whole recipe
- * of any user who picked this ingredient by name (#338).
+ * device created: the push sends it with its name (see `SyncOrchestrator.buildSyncRecipeDto`,
+ * ADR-020) instead of a bare id the server answers with INGREDIENT_NOT_FOUND, which rejected the
+ * whole recipe of any user who picked this ingredient by name (#338).
  */
 fun SidecarIngredient.toIngredientEntity(now: Long): IngredientEntity {
     val serverId = serverIngredientId()
