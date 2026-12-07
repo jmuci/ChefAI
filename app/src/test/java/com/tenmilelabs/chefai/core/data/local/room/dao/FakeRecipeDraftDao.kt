@@ -13,6 +13,9 @@ class FakeRecipeDraftDao : RecipeDraftDao {
 
     override suspend fun getDraft(recipeId: UUID): RecipeDraftEntity? = drafts[recipeId]
 
+    override suspend fun getLatestNewRecipeDraft(): RecipeDraftEntity? =
+        drafts.values.filter { it.isNewRecipe }.maxByOrNull { it.updatedAt }
+
     override suspend fun deleteDraft(recipeId: UUID) {
         drafts.remove(recipeId)
     }
