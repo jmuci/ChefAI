@@ -28,15 +28,14 @@ class NetworkMonitor @Inject constructor(
     private val _isOnline = MutableStateFlow(checkCurrentConnectivity())
     override val isOnline: StateFlow<Boolean> = _isOnline.asStateFlow()
 
-    private val networkCallback = object : ConnectivityManager.NetworkCallback() {
-        override fun onAvailable(network: Network) {
-            Timber.d("Network available")
-            _isOnline.value = true
-        }
+    private val validatedNetworks = ValidatedNetworks<Network>()
 
+    // Online means at least one network with validated internet. Tracked per network, because
+    // inside onLost ConnectivityManager.activeNetwork can still return the network being lost
+    // (QA F4: the header said "Synced" for as long as the device was offline).
+    private val networkCallback = object : ConnectivityManager.NetworkCallback() {
         override fun onLost(network: Network) {
-            // Re-check — another network may still be active
-            _isOnline.value = checkCurrentConnectivity()
+            _isOnline.value = validatedNetworks.remove(network)
             Timber.d("Network lost, isOnline=${_isOnline.value}")
         }
 
@@ -47,7 +46,7 @@ class NetworkMonitor @Inject constructor(
             val hasInternet =
                 networkCapabilities.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET) &&
                 networkCapabilities.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED)
-            _isOnline.value = hasInternet
+            _isOnline.value = validatedNetworks.update(network, hasInternet)
         }
     }
 
@@ -63,5 +62,25 @@ class NetworkMonitor @Inject constructor(
         val capabilities = connectivityManager.getNetworkCapabilities(activeNetwork) ?: return false
         return capabilities.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET) &&
             capabilities.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED)
+    }
+}
+
+/**
+ * The networks that currently have validated internet. Each update returns whether any remain,
+ * so one network losing (or gaining) validation doesn't decide the answer for the others.
+ */
+internal class ValidatedNetworks<K : Any> {
+    private val networks = mutableSetOf<K>()
+
+    @Synchronized
+    fun update(network: K, validated: Boolean): Boolean {
+        if (validated) networks += network else networks -= network
+        return networks.isNotEmpty()
+    }
+
+    @Synchronized
+    fun remove(network: K): Boolean {
+        networks -= network
+        return networks.isNotEmpty()
     }
 }

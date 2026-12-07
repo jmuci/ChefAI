@@ -48,6 +48,7 @@ import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
+import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.NavType
 import androidx.navigation.NamedNavArgument
 import androidx.navigation.compose.navigation
@@ -542,6 +543,14 @@ fun ChefAINavGraph(
     var isTopLevelDestination by rememberSaveable { mutableStateOf(false) }
     var currentRoute by rememberSaveable { mutableStateOf(startDestination) }
 
+    // Observed, so the header and FAB recompose once the back stack is restored after a
+    // configuration change or process death. A plain navController.currentBackStackEntry read is
+    // null on that first composition and nothing re-reads it (QA F5: the Meal Plans header, plan
+    // detail and shopping list bars vanished after a rotation or a theme change). Only an entry for
+    // currentRoute is used, so a hoisted view model never binds to another screen's entry mid-transition.
+    val currentEntry by navController.currentBackStackEntryAsState()
+    val currentRouteEntry = currentEntry?.takeIf { it.destination.route == currentRoute }
+
     // The wizard draws its own header (WizardHeader — X, "New plan", step progress) and its own
     // bottom nav exclusion below, so the Scaffold's generic bar would just duplicate it.
     val wizardRoutes = remember {
@@ -671,7 +680,7 @@ fun ChefAINavGraph(
                         AppDestinations.MEAL_PLANS.route -> {
                             // The Week / Plans toggle lives in the header, so the tab's view model is
                             // hoisted here the same way the plan detail's is.
-                            navController.currentBackStackEntry?.let { entry ->
+                            currentRouteEntry?.let { entry ->
                                 val weekViewModel: MealPlansViewModel = hiltViewModel(entry)
                                 val viewMode by weekViewModel.viewMode.collectAsStateWithLifecycle()
                                 ChefAITopAppBar(
@@ -690,7 +699,7 @@ fun ChefAINavGraph(
                         AppDestinations.MEAL_PLAN_DETAIL.route -> {
                             // The plan's name/date-range/sharing subtitle (16) needs the same state the
                             // print action already reads here, so both come from one hoisted view model.
-                            navController.currentBackStackEntry?.let { entry ->
+                            currentRouteEntry?.let { entry ->
                                 val detailViewModel: MealPlanDetailViewModel = hiltViewModel(entry)
                                 val detailState by detailViewModel.uiState.collectAsStateWithLifecycle()
                                 val success = detailState as? MealPlanDetailUiState.Success
@@ -735,7 +744,7 @@ fun ChefAINavGraph(
                             }
                         }
                         AppDestinations.MEAL_PLAN_SHOPPING_LIST.route -> {
-                            navController.currentBackStackEntry?.let { entry ->
+                            currentRouteEntry?.let { entry ->
                                 val listViewModel: ShoppingListViewModel = hiltViewModel(entry)
                                 val listState by listViewModel.uiState.collectAsStateWithLifecycle()
                                 val checkedCount = (listState as? ShoppingListUiState.Success)
@@ -811,7 +820,7 @@ fun ChefAINavGraph(
                         )
                     }
                     AppDestinations.MEAL_PLANS.route -> {
-                        val weekViewModel: MealPlansViewModel? = navController.currentBackStackEntry?.let { hiltViewModel(it) }
+                        val weekViewModel: MealPlansViewModel? = currentRouteEntry?.let { hiltViewModel(it) }
                         FloatingActionButton(
                             onClick = {
                                 navActions.navigateToMealPlanWizard(weekStart = weekViewModel?.browsedWeekStart())

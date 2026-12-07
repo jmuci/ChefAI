@@ -162,6 +162,28 @@ class DefaultRecipeImporterTest {
         assertThat(result).isEqualTo(RecipeImportResult.InvalidUrl)
     }
 
+    @Test
+    fun `returns NetworkError when the host does not resolve, as when offline`() = runTest {
+        // Given DNS resolves nothing (airplane mode, or a site that doesn't exist)
+        val hostResolver = FakeHostResolver(mapOf("www.bbcgoodfood.com" to emptyList()))
+
+        // When a well-formed link is imported
+        val result = importer(htmlEngine(JSON_LD_RECIPE_HTML), hostResolver = hostResolver)
+            .import("https://www.bbcgoodfood.com/recipes/easy-pancakes")
+
+        // Then it is a connection problem, not a bad link
+        assertThat(result).isInstanceOf(RecipeImportResult.NetworkError::class.java)
+    }
+
+    @Test
+    fun `returns InvalidUrl for a bare word that does not resolve`() = runTest {
+        val hostResolver = FakeHostResolver(mapOf("pancakes" to emptyList()))
+
+        val result = importer(htmlEngine(JSON_LD_RECIPE_HTML), hostResolver = hostResolver).import("pancakes")
+
+        assertThat(result).isEqualTo(RecipeImportResult.InvalidUrl)
+    }
+
     // --- Rendered fallback ---
 
     @Test
