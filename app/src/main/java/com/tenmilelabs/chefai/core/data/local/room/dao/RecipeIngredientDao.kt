@@ -36,8 +36,8 @@ interface RecipeIngredientDao {
 
     /**
      * Like [updateSyncStateForRecipe] but scoped to specific ingredient refs. Unlike steps/tags/
-     * labels, ingredient refs are filtered before push (see buildSyncRecipeDto — the backend
-     * requires a pre-seeded catalog entry, #101), so "recipe X was accepted" doesn't mean every
+     * labels, ingredient refs can be filtered before push (see buildSyncRecipeDto: no local row, or
+     * a name the server would refuse), so "recipe X was accepted" doesn't mean every
      * local ingredient ref for X was actually sent. Marking the wrong ones SYNCED here previously
      * caused the following pull to delete them as stale, permanently losing data.
      */

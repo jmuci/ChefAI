@@ -131,6 +131,21 @@ class SyncOrchestrator @Inject constructor(
         private const val BOOKMARK_RECIPE_NOT_FOUND = "RECIPE_NOT_FOUND"
         private const val GROCERY_MEAL_PLAN_NOT_ACCESSIBLE = "MEAL_PLAN_NOT_ACCESSIBLE"
 
+        /** The server's limit on a new ingredient's name (`RecipeContentLimits` in the backend). */
+        internal const val MAX_INGREDIENT_NAME_LENGTH = 200
+
+        /**
+         * [raw] trimmed, or null when the server would refuse it as a new ingredient's name: blank,
+         * over [MAX_INGREDIENT_NAME_LENGTH], or holding a control character. A refused name fails
+         * the whole recipe, so such a ref is left out of the push instead.
+         */
+        internal fun pushableIngredientName(raw: String): String? {
+            val trimmed = raw.trim()
+            if (trimmed.isEmpty() || trimmed.length > MAX_INGREDIENT_NAME_LENGTH) return null
+            if (trimmed.any { it.isISOControl() }) return null
+            return trimmed
+        }
+
         /**
          * Push error reasons for recipes, bookmarks, meal plans and grocery checks that a later
          * resend can clear, so the row stays `PENDING`. Every other reason, including one this
@@ -312,27 +327,33 @@ class SyncOrchestrator @Inject constructor(
         val tags = recipeTagCrossRefDao.getTagsForRecipe(recipe.uuid)
         val labels = recipeLabelCrossRefDao.getLabelsForRecipe(recipe.uuid)
 
-        // Only push ingredient refs that are known to the server (i.e., pulled via sync).
-        // Locally-seeded or fake ingredient IDs will not have syncState=SYNCED and would
-        // cause INGREDIENT_NOT_FOUND on the backend.
-        // TODO Revisit after https://github.com/jmuci/ChefAI/issues/101
-        val ingredients = if (allIngredients.isEmpty()) {
+        // A ref whose ingredient the server already knows (SYNCED) goes as an id. One this device
+        // created (PENDING: hand-typed or imported) goes with its name, and the server creates it
+        // as the user's own ingredient (ADR-020). A ref with no local row, or a name the server
+        // would reject, is still left out: sending it would fail the whole recipe.
+        val ingredientDtos = if (allIngredients.isEmpty()) {
             emptyList()
         } else {
-            val ids = allIngredients.map { it.ingredientId }
-            val syncedIds = ingredientDao.getSyncedExistingIds(ids).toSet()
-            val filtered = allIngredients.filter { it.ingredientId in syncedIds }
-            if (filtered.size < allIngredients.size) {
+            val rows = ingredientDao.getByIds(allIngredients.map { it.ingredientId }).associateBy { it.uuid }
+            val dtos = allIngredients.mapNotNull { ref ->
+                val row = rows[ref.ingredientId] ?: return@mapNotNull null
+                if (row.syncState == SyncState.SYNCED) {
+                    ref.toSyncDto()
+                } else {
+                    pushableIngredientName(row.displayName)?.let { name -> ref.toSyncDto(displayName = name) }
+                }
+            }
+            if (dtos.size < allIngredients.size) {
                 Timber.w(
-                    "buildSyncRecipeDto: recipe %s has %d ingredient ref(s) not known to server, skipping",
+                    "buildSyncRecipeDto: recipe %s has %d ingredient ref(s) the server can't take, skipping",
                     recipe.uuid,
-                    allIngredients.size - filtered.size
+                    allIngredients.size - dtos.size
                 )
             }
-            filtered
+            dtos
         }
 
-        return recipe.toSyncDto(steps, ingredients, tags, labels)
+        return recipe.toSyncDto(steps, emptyList(), tags, labels).copy(ingredients = ingredientDtos)
     }
 
     private class PushedVersions(
@@ -349,8 +370,8 @@ class SyncOrchestrator @Inject constructor(
         pushedRecipes: List<SyncRecipeDto>,
         pushedVersions: PushedVersions,
     ) {
-        // Unlike steps/tags/labels, ingredient refs are filtered before push (buildSyncRecipeDto
-        // only sends ones already known to the server; see #101) — so "recipe X was accepted"
+        // Unlike steps/tags/labels, ingredient refs can be filtered before push (buildSyncRecipeDto
+        // leaves out a ref with no local row or an unusable name) — so "recipe X was accepted"
         // doesn't mean every local ingredient ref for X was actually sent. Blanket-marking every
         // local row SYNCED used to lie about the ones filtered out, which made the following pull's
         // upsertRecipeAggregate treat them as safe to delete — permanently losing ingredients the
@@ -359,11 +380,19 @@ class SyncOrchestrator @Inject constructor(
         val pushedIngredientIdsByRecipe = pushedRecipes.associate { dto ->
             dto.uuid to dto.ingredients.map { UUID.fromString(it.ingredientId) }
         }
+        // Ingredients sent with a name: an accepted recipe means the server now has them (ADR-020).
+        val namedIngredientIdsByRecipe = pushedRecipes.associate { dto ->
+            dto.uuid to dto.ingredients.filter { it.displayName != null }.map { UUID.fromString(it.ingredientId) }
+        }
 
         // Process accepted recipes
         for (accepted in response.accepted) {
             val uuid = UUID.fromString(accepted.uuid)
             transactionRunner {
+                // Even when the recipe changed mid-push, the server created these rows, so later
+                // pushes can send them by id.
+                val namedIngredientIds = namedIngredientIdsByRecipe[accepted.uuid].orEmpty()
+                if (namedIngredientIds.isNotEmpty()) ingredientDao.markSyncedIfPending(namedIngredientIds)
                 val marked = recipeDao.updateSyncState(
                     uuid, SyncState.SYNCED, accepted.serverUpdatedAt,
                     expectedUpdatedAt = pushedVersions.recipes[uuid],
@@ -818,8 +847,8 @@ class SyncOrchestrator @Inject constructor(
         recipeStepDao.deleteAllForRecipe(recipeId)
         recipeStepDao.upsertAll(syncRecipe.toStepEntities())
 
-        // Ingredients this device already has that the server has never accepted — buildSyncRecipeDto
-        // filters these out of every push until their catalog entry is SYNCED (#101), so a PENDING
+        // Ingredients this device already has that the server has never accepted — saved since the
+        // last push, or left out of it (buildSyncRecipeDto), so a PENDING
         // cross-ref here doesn't mean "stale," it means "not yet offered to the server." A pull is
         // otherwise server-authoritative, but for this table specifically the server's list is known
         // incomplete, so these must survive the delete-and-replace below or they're gone for good.

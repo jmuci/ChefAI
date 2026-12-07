@@ -71,7 +71,12 @@ data class SyncRecipeStepDto(
 data class SyncRecipeIngredientDto(
     val ingredientId: String,
     val quantity: Double,
-    val unit: String
+    val unit: String,
+    /**
+     * Sent only for an ingredient the server has never seen (a local `PENDING` row): the server
+     * then creates it as the pusher's own ingredient (ADR-020). Omitted from the JSON when null.
+     */
+    val displayName: String? = null,
 )
 
 @Serializable

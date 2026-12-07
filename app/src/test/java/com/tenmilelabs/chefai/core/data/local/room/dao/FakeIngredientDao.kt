@@ -114,4 +114,17 @@ class FakeIngredientDao : IngredientDao {
             .filter { uuids.contains(it.uuid) && it.syncState == SyncState.SYNCED }
             .map { it.uuid }
     }
+
+    override suspend fun getByIds(uuids: List<UUID>): List<IngredientEntity> =
+        ingredientsFlow.value.filter { it.uuid in uuids }
+
+    override suspend fun markSyncedIfPending(uuids: List<UUID>) {
+        ingredientsFlow.value = ingredientsFlow.value.map { ingredient ->
+            if (ingredient.uuid in uuids && ingredient.syncState == SyncState.PENDING) {
+                ingredient.copy(syncState = SyncState.SYNCED)
+            } else {
+                ingredient
+            }
+        }
+    }
 }
