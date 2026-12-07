@@ -53,7 +53,7 @@ import com.tenmilelabs.chefai.household.domain.model.PendingHouseholdInvite
 import kotlinx.coroutines.delay
 import java.util.UUID
 
-private const val HOUSEHOLD_REFRESH_INTERVAL_MS = 15_000L
+private const val HOUSEHOLD_REFRESH_INTERVAL_MS = 30_000L
 
 @Composable
 fun HouseholdScreen(
@@ -71,13 +71,13 @@ fun HouseholdScreen(
 
     // The roster and invite list live on the server and nothing pushes changes, so another
     // member joining, leaving or accepting an invite would otherwise stay invisible until the
-    // screen was re-opened.
+    // screen was re-opened. The VM polls only what the app-wide household sync doesn't (F8).
     val lifecycleOwner = LocalLifecycleOwner.current
     LaunchedEffect(lifecycleOwner) {
         lifecycleOwner.repeatOnLifecycle(Lifecycle.State.STARTED) {
             while (true) {
                 delay(HOUSEHOLD_REFRESH_INTERVAL_MS)
-                viewModel.onRefresh()
+                viewModel.onAutoRefreshTick()
             }
         }
     }

@@ -408,4 +408,76 @@ class HouseholdViewModelTest {
             assertThat(awaitItem()).isInstanceOf(HouseholdEvent.ShowError::class.java)
         }
     }
+
+    // region F8 — auto-refresh polls only what can change
+
+    @Test
+    fun `auto-refresh tick for an owner reloads sent invites without re-fetching the household`() = runTest {
+        // Given an owner whose household the app-wide sync already keeps fresh
+        householdRepository.seedHousehold(householdWithMe(HouseholdRole.OWNER))
+        val viewModel = createViewModel()
+        val refreshesBefore = householdRepository.refreshCount
+        val listsBefore = householdRepository.listOutstandingInvitesCount
+
+        // When the screen's poll ticks
+        viewModel.onAutoRefreshTick()
+
+        // Then only the owner's sent invites are fetched
+        assertThat(householdRepository.refreshCount).isEqualTo(refreshesBefore)
+        assertThat(householdRepository.listOutstandingInvitesCount).isEqualTo(listsBefore + 1)
+    }
+
+    @Test
+    fun `auto-refresh tick for a member makes no request`() = runTest {
+        // Given a member
+        householdRepository.seedHousehold(householdWithMe(HouseholdRole.MEMBER))
+        val viewModel = createViewModel()
+        val refreshesBefore = householdRepository.refreshCount
+        val listsBefore = householdRepository.listOutstandingInvitesCount
+
+        // When the screen's poll ticks
+        viewModel.onAutoRefreshTick()
+
+        // Then nothing is fetched — the roster arrives through the app-wide household sync
+        assertThat(householdRepository.refreshCount).isEqualTo(refreshesBefore)
+        assertThat(householdRepository.listOutstandingInvitesCount).isEqualTo(listsBefore)
+    }
+
+    @Test
+    fun `auto-refresh tick with no household does a full refresh to pick up new invites`() = runTest {
+        // Given no household
+        val viewModel = createViewModel()
+        val refreshesBefore = householdRepository.refreshCount
+
+        // When the screen's poll ticks
+        viewModel.onAutoRefreshTick()
+
+        // Then the household and incoming invites are re-fetched
+        assertThat(householdRepository.refreshCount).isEqualTo(refreshesBefore + 1)
+    }
+
+    @Test
+    fun `auto-refresh tick surfaces a member who joined since the last tick`() = runTest {
+        // Given an owner viewing the household
+        val household = householdWithMe(HouseholdRole.OWNER)
+        householdRepository.seedHousehold(household)
+        val viewModel = createViewModel()
+
+        viewModel.uiState.test {
+            val first = awaitItem().let { if (it is HouseholdUiState.Loading) awaitItem() else it }
+            assertThat((first as HouseholdUiState.Success).household.members).hasSize(1)
+
+            // When the app-wide sync caches a new member and the screen ticks
+            val newcomer = HouseholdMember(UuidV7Generator.newId(), "Newcomer", "", HouseholdRole.MEMBER)
+            householdRepository.household = household.copy(members = household.members + newcomer)
+            viewModel.onAutoRefreshTick()
+
+            // Then the screen shows them without being re-opened
+            val updated = awaitItem() as HouseholdUiState.Success
+            assertThat(updated.household.members).contains(newcomer)
+            cancelAndIgnoreRemainingEvents()
+        }
+    }
+
+    // endregion
 }
