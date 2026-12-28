@@ -2,6 +2,7 @@ package com.tenmilelabs.chefai.core.di
 
 import android.content.Context
 import com.tenmilelabs.chefai.BuildConfig
+import com.tenmilelabs.chefai.recipes.data.repository.isBlockedAddress
 import coil3.ImageLoader
 import coil3.disk.DiskCache
 import coil3.intercept.Interceptor
@@ -14,8 +15,11 @@ import dagger.Provides
 import dagger.hilt.InstallIn
 import dagger.hilt.android.qualifiers.ApplicationContext
 import dagger.hilt.components.SingletonComponent
+import okhttp3.OkHttpClient
 import okio.Path.Companion.toOkioPath
 import timber.log.Timber
+import java.io.IOException
+import java.net.Proxy
 import javax.inject.Singleton
 
 /**
@@ -59,7 +63,12 @@ object ImageLoaderModule {
         return ImageLoader.Builder(context)
             .components {
                 // Add OkHttp network engine for image loading
-                add(OkHttpNetworkFetcherFactory())
+                add(
+                    OkHttpNetworkFetcherFactory(
+                        // Debug builds load images from a backend on a private address.
+                        callFactory = { imageHttpClient(blockPrivateAddresses = !BuildConfig.DEBUG) },
+                    )
+                )
                 // Image URLs arrive over sync from any author (PUBLIC recipes), unvalidated. Only
                 // https and this app's own files are loaded; see isAllowedImageModel.
                 add(object : Interceptor {
@@ -124,6 +133,30 @@ object ImageLoaderModule {
             .build()
             .also { Timber.d("ImageLoader created via DI with logging enabled: $it") }
     }
+}
+
+/**
+ * The OkHttp client Coil fetches remote images with.
+ *
+ * [isAllowedImageModel] only sees the URL's scheme, and the URL comes from whoever authored the
+ * recipe: an `https://192.168.x.x/...` value, or a public one that redirects there, would make
+ * every viewer's device send a request into its own network. With [blockPrivateAddresses] the check
+ * is on the address actually connected to, which covers names, literals and every redirect hop.
+ */
+internal fun imageHttpClient(blockPrivateAddresses: Boolean): OkHttpClient =
+    OkHttpClient.Builder()
+        .apply { if (blockPrivateAddresses) addNetworkInterceptor(PublicAddressInterceptor) }
+        .build()
+
+private val PublicAddressInterceptor = okhttp3.Interceptor { chain ->
+    val route = chain.connection()?.route()
+    // Behind a proxy the socket is the proxy's own, often private, address — nothing to judge.
+    if (route != null && route.proxy.type() == Proxy.Type.DIRECT &&
+        route.socketAddress.address?.isBlockedAddress() == true
+    ) {
+        throw IOException("Blocked image request to a non-public address")
+    }
+    chain.proceed(chain.request())
 }
 
 /**

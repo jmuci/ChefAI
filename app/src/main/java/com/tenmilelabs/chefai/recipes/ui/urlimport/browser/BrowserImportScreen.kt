@@ -223,7 +223,9 @@ private fun RecipePageWebView(
                 ViewGroup.LayoutParams.MATCH_PARENT,
             )
             applyScraperHardening()
-            webViewClient = object : ScraperWebViewClient() {
+            webViewClient = object : ScraperWebViewClient(
+                onRendererGone = { currentOnAction(BrowserImportAction.GiveUp) },
+            ) {
                 // Reported on commit, not on navigation start: the host shown must be the one
                 // whose content is on screen, never one the page has merely asked to go to.
                 override fun doUpdateVisitedHistory(view: WebView?, url: String?, isReload: Boolean) {

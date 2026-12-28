@@ -92,7 +92,7 @@ internal fun normalizeUrlForDisplay(input: String): String? {
 }
 
 /** IPv4-octet/`localhost` string check only — see [normalizeUrlForDisplay]'s KDoc for why. */
-private fun String.isObviouslyUnsafeLiteralHost(): Boolean {
+internal fun String.isObviouslyUnsafeLiteralHost(): Boolean {
     if (lowercase() == "localhost") return true
     val octets = split(".")
     if (octets.size != 4) return false
