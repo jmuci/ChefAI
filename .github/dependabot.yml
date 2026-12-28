@@ -1,0 +1,29 @@
+# Weekly pull requests for library updates. Nothing is merged automatically.
+version: 2
+updates:
+  - package-ecosystem: gradle
+    directory: /
+    schedule:
+      interval: weekly
+    # Leaves time for a compromised release to be noticed. Security updates skip the wait.
+    cooldown:
+      default-days: 7
+    groups:
+      kotlin:
+        patterns:
+          - "org.jetbrains.kotlin*"
+          - "com.google.devtools.ksp*"
+      hilt:
+        patterns:
+          - "com.google.dagger*"
+          - "androidx.hilt*"
+      ktor:
+        patterns:
+          - "io.ktor*"
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: weekly
+    # Leaves time for a compromised release to be noticed. Security updates skip the wait.
+    cooldown:
+      default-days: 7
