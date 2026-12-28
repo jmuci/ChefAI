@@ -1,11 +1,15 @@
 package com.tenmilelabs.chefai.recipes.data.network
 
 import android.annotation.SuppressLint
+import android.webkit.RenderProcessGoneDetail
+import android.webkit.ServiceWorkerClient
+import android.webkit.ServiceWorkerController
 import android.webkit.CookieManager
 import android.webkit.WebResourceRequest
 import android.webkit.WebResourceResponse
 import android.webkit.WebView
 import android.webkit.WebViewClient
+import com.tenmilelabs.chefai.recipes.data.repository.isObviouslyUnsafeLiteralHost
 import com.tenmilelabs.chefai.recipes.data.repository.isSafeHost
 import com.tenmilelabs.chefai.recipes.domain.repository.HostResolver
 import kotlinx.serialization.json.Json
@@ -108,6 +112,8 @@ internal fun WebView.applyScraperHardening() {
             .replace(Regex("Version/[\\d.]+ "), "")
     }
 
+    guardServiceWorkers()
+
     // Third-party cookie acceptance is opt-in per WebView instance and defaults to off; without it,
     // a cookie set by an iframe'd challenge widget on a different subdomain than the top-level page
     // is silently dropped, so the check clears in the UI but the clearance never sticks.
@@ -115,6 +121,43 @@ internal fun WebView.applyScraperHardening() {
         setAcceptCookie(true)
         setAcceptThirdPartyCookies(this@applyScraperHardening, true)
     }
+}
+
+/**
+ * Puts the requests a page's service worker makes through the same host guard as the page's own.
+ * They never reach [WebViewClient.shouldInterceptRequest], so without this a page could register a
+ * worker and fetch internal addresses from it. The controller is process-wide, which is fine: the
+ * scrapers are the only WebViews in the app.
+ */
+private fun guardServiceWorkers() {
+    val hostResolver = SystemHostResolver()
+    ServiceWorkerController.getInstance().setServiceWorkerClient(
+        object : ServiceWorkerClient() {
+            override fun shouldInterceptRequest(request: WebResourceRequest): WebResourceResponse? =
+                blockDisallowedHost(request, hostResolver)
+        },
+    )
+}
+
+/**
+ * A 403 for an `http(s)` request to a non-public host, or `null` to let it load. Resolves DNS, so it
+ * must not be called on the UI thread.
+ */
+internal fun blockDisallowedHost(request: WebResourceRequest?, hostResolver: HostResolver): WebResourceResponse? {
+    val url = request?.url ?: return null
+    val scheme = url.scheme?.lowercase()
+    if (scheme != "http" && scheme != "https") return null
+    val host = url.host
+    if (host.isNullOrEmpty() || host.isSafeHost(hostResolver)) return null
+    Timber.w("Blocked scrape request to disallowed host: %s", url)
+    return WebResourceResponse(
+        "text/plain",
+        "UTF-8",
+        HttpURLConnection.HTTP_FORBIDDEN,
+        "Forbidden",
+        emptyMap(),
+        ByteArrayInputStream(ByteArray(0)),
+    )
 }
 
 /**
@@ -129,37 +172,39 @@ internal fun WebView.applyScraperHardening() {
  */
 internal open class ScraperWebViewClient(
     private val hostResolver: HostResolver = SystemHostResolver(),
+    private val onRendererGone: () -> Unit = {},
 ) : WebViewClient() {
 
     override fun shouldOverrideUrlLoading(view: WebView?, request: WebResourceRequest?): Boolean {
-        val scheme = request?.url?.scheme?.lowercase()
+        val url = request?.url
+        val scheme = url?.scheme?.lowercase()
         val isWeb = scheme == "http" || scheme == "https"
-        if (!isWeb) Timber.d("Blocked non-web navigation during scrape: %s", request?.url)
-        return !isWeb
+        // This is the only callback that sees a navigation's server redirects. It runs on the UI
+        // thread, so it can refuse literal internal addresses but not resolve names.
+        val allowed = isWeb && url?.host?.isObviouslyUnsafeLiteralHost() != true
+        if (!allowed) Timber.d("Blocked navigation during scrape: %s", url)
+        return !allowed
     }
 
     /**
-     * The authoritative SSRF guard for everything the page itself fetches — the document, every
-     * redirect hop, and every subresource (image, XHR, fetch, iframe) — not just the top-level
-     * navigation [shouldOverrideUrlLoading] sees. This callback runs off the UI thread (see the
-     * platform docs on [WebViewClient.shouldInterceptRequest]), which is what makes a blocking DNS
-     * resolution here safe where it would risk an ANR in [shouldOverrideUrlLoading].
+     * The SSRF guard for what the page itself requests — the document and every subresource (image,
+     * XHR, fetch, iframe). It is **not** called again for a server redirect of a request it has
+     * already let through, so a redirecting subresource is not covered. This callback runs off the
+     * UI thread (see the platform docs on [WebViewClient.shouldInterceptRequest]), which is what
+     * makes a blocking DNS resolution here safe.
      */
-    override fun shouldInterceptRequest(view: WebView?, request: WebResourceRequest?): WebResourceResponse? {
-        val url = request?.url ?: return null
-        val scheme = url.scheme?.lowercase()
-        if (scheme != "http" && scheme != "https") return null
-        val host = url.host
-        if (host.isNullOrEmpty() || host.isSafeHost(hostResolver)) return null
-        Timber.w("Blocked scrape request to disallowed host: %s", url)
-        return WebResourceResponse(
-            "text/plain",
-            "UTF-8",
-            HttpURLConnection.HTTP_FORBIDDEN,
-            "Forbidden",
-            emptyMap(),
-            ByteArrayInputStream(ByteArray(0)),
-        )
+    override fun shouldInterceptRequest(view: WebView?, request: WebResourceRequest?): WebResourceResponse? =
+        blockDisallowedHost(request, hostResolver)
+
+    /**
+     * A page that crashes or exhausts the renderer would otherwise take the whole app down with it:
+     * the default is to kill the process. The WebView is unusable afterwards; each owner destroys
+     * it as usual.
+     */
+    override fun onRenderProcessGone(view: WebView?, detail: RenderProcessGoneDetail?): Boolean {
+        Timber.w("WebView renderer gone during scrape (crashed=%s)", detail?.didCrash())
+        onRendererGone()
+        return true
     }
 }
 
